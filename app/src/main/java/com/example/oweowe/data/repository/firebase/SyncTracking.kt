@@ -3,6 +3,7 @@ package com.example.oweowe.data.repository.firebase
 import com.example.oweowe.sync.SyncStatusStore
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import java.util.concurrent.Executor
 
 private val directExecutor = Executor { it.run() }
@@ -29,6 +30,9 @@ internal suspend fun SyncStatusStore.trackAwait(
     try {
         block()
         markSynced(documentId)
+    } catch (e: TimeoutCancellationException) {
+        markFailed(documentId)
+        throw e
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

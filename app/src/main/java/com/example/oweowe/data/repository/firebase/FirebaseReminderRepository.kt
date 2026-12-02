@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
 
 class FirebaseReminderRepository(
     private val auth: FirebaseAuth = Firebase.auth,
@@ -31,7 +30,7 @@ class FirebaseReminderRepository(
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
         if (amountOre < 0) return AppResult.Error(ErrorReason.INVALID_AMOUNT)
         val group = try {
-            db.collection("groups").document(groupId).get().await()
+            db.collection("groups").document(groupId).get().awaitWithTimeout()
         } catch (e: Exception) {
             return AppResult.Error(e.toErrorReason())
         }

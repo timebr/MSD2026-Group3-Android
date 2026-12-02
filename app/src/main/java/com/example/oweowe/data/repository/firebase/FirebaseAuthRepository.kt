@@ -11,7 +11,6 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.tasks.await
 
 class FirebaseAuthRepository(
     private val auth: FirebaseAuth = Firebase.auth,
@@ -27,7 +26,7 @@ class FirebaseAuthRepository(
         val mail = email.trim().lowercase()
 
         // 1. Firebase Auth creates the account (and signs the user in)
-        val result = auth.createUserWithEmailAndPassword(mail, password).await()
+        val result = auth.createUserWithEmailAndPassword(mail, password).awaitWithTimeout()
         val uid = result.user?.uid ?: error("Firebase returned no user after registration")
 
         // 2. our profile document users/{uid}
@@ -41,13 +40,13 @@ class FirebaseAuthRepository(
             createdAt = System.currentTimeMillis(),
         )
         syncStatusStore.trackAwait("user:$uid:profile", "Profile") {
-            db.collection("users").document(uid).set(profile).await()
+            db.collection("users").document(uid).set(profile).awaitWithTimeout()
         }
         Unit
     }
 
     override suspend fun signIn(email: String, password: String): AppResult<Unit> = firebaseCall {
-        auth.signInWithEmailAndPassword(email.trim().lowercase(), password).await()
+        auth.signInWithEmailAndPassword(email.trim().lowercase(), password).awaitWithTimeout()
         Unit
     }
 

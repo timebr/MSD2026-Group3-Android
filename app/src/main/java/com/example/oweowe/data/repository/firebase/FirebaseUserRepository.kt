@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
 
 class FirebaseUserRepository(
     private val auth: FirebaseAuth = Firebase.auth,
@@ -66,7 +65,7 @@ class FirebaseUserRepository(
         return firebaseCall {
             // The email is the sign-in identity, so Auth and the profile document
             // must move together. Auth may demand a recent sign-in for this.
-            if (user.email != mail) user.updateEmail(mail).await()
+            if (user.email != mail) user.updateEmail(mail).awaitWithTimeout()
 
             val fields = mutableMapOf<String, Any>("fullName" to fullName.trim(), "email" to mail)
             if (photoUri != null) fields["photoUri"] = photoUri

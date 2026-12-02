@@ -21,7 +21,6 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
 
 class FirebaseExpenseRepository(
     private val syncStatusStore: SyncStatusStore = SyncStatusStore(),
@@ -107,7 +106,7 @@ class FirebaseExpenseRepository(
 
         val ref = expenses(groupId).document(expenseId)
         val existing = try {
-            ref.get().await()
+            ref.get().awaitWithTimeout()
         } catch (e: Exception) {
             return AppResult.Error(e.toErrorReason())
         }
@@ -133,7 +132,7 @@ class FirebaseExpenseRepository(
         auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
         val ref = expenses(groupId).document(expenseId)
         val existing = try {
-            ref.get().await()
+            ref.get().awaitWithTimeout()
         } catch (e: Exception) {
             return AppResult.Error(e.toErrorReason())
         }
@@ -153,7 +152,7 @@ class FirebaseExpenseRepository(
         }
         if (!canSettleUp(uid, memberIds, withUserId)) return AppResult.Error(ErrorReason.NOT_ALLOWED)
         val groupExpenses = try {
-            expenses(groupId).get().await()
+            expenses(groupId).get().awaitWithTimeout()
                 .documents.map { it.toExpense(groupId, SyncStatus.SYNCED) }
         } catch (e: Exception) {
             return AppResult.Error(e.toErrorReason())

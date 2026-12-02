@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
 
 class FirebaseGroupRepository(
     private val auth: FirebaseAuth = Firebase.auth,
@@ -89,7 +88,7 @@ class FirebaseGroupRepository(
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
         if (!isMember(groupId, uid)) return AppResult.Error(ErrorReason.NOT_ALLOWED)
         val user = try {
-            val doc = users.whereEqualTo("email", email.trim().lowercase()).limit(1).get().await()
+            val doc = users.whereEqualTo("email", email.trim().lowercase()).limit(1).get().awaitWithTimeout()
                 .documents.firstOrNull()
             doc?.toUser()
         } catch (e: Exception) {
@@ -104,7 +103,7 @@ class FirebaseGroupRepository(
         val normalized = normalizePhone(phone)
         if (normalized.isEmpty()) return AppResult.Error(ErrorReason.NO_ACCOUNT_WITH_PHONE)
         val user = try {
-            val doc = users.whereEqualTo("phoneNormalized", normalized).limit(1).get().await()
+            val doc = users.whereEqualTo("phoneNormalized", normalized).limit(1).get().awaitWithTimeout()
                 .documents.firstOrNull()
             doc?.toUser()
         } catch (e: Exception) {
@@ -133,7 +132,7 @@ class FirebaseGroupRepository(
         if (userId !in memberIds) return AppResult.Error(ErrorReason.NOT_ALLOWED)
 
         val expenses = try {
-            groups.document(groupId).collection("expenses").get().await()
+            groups.document(groupId).collection("expenses").get().awaitWithTimeout()
                 .documents.map { it.toExpense(groupId, SyncStatus.SYNCED) }
         } catch (e: Exception) {
             return AppResult.Error(e.toErrorReason())

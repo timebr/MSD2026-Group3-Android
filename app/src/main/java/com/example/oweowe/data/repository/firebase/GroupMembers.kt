@@ -8,7 +8,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.TimeoutCancellationException
 
 /**
  * Reads the group's current member IDs. NFR2: a group that was just created can
@@ -19,7 +19,14 @@ import kotlinx.coroutines.tasks.await
 internal suspend fun FirebaseFirestore.groupMemberIds(groupId: String): AppResult<List<String>> {
     val ref = collection("groups").document(groupId)
     val server = try {
-        ref.get().await()
+        ref.get().awaitWithTimeout()
+    } catch (e: TimeoutCancellationException) {
+        val cached = cachedMembers(ref)
+        return if (cached != null) {
+            AppResult.Success(cached.memberIds())
+        } else {
+            AppResult.Error(e.toErrorReason())
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -41,7 +48,9 @@ internal suspend fun FirebaseFirestore.groupMemberIds(groupId: String): AppResul
 
 private suspend fun cachedMembers(ref: DocumentReference): DocumentSnapshot? =
     try {
-        ref.get(Source.CACHE).await()
+        ref.get(Source.CACHE).awaitWithTimeout()
+    } catch (e: TimeoutCancellationException) {
+        null
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
