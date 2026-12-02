@@ -4,6 +4,7 @@ import com.example.oweowe.data.model.User
 import com.example.oweowe.data.repository.AppResult
 import com.example.oweowe.data.repository.AuthRepository
 import com.example.oweowe.domain.normalizePhone
+import com.example.oweowe.sync.SyncStatusStore
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -15,6 +16,7 @@ import kotlinx.coroutines.tasks.await
 class FirebaseAuthRepository(
     private val auth: FirebaseAuth = Firebase.auth,
     private val db: FirebaseFirestore = Firebase.firestore,
+    private val syncStatusStore: SyncStatusStore = SyncStatusStore(),
 ) : AuthRepository {
 
     override val currentUserId: Flow<String?> = auth.uidFlow()
@@ -38,7 +40,9 @@ class FirebaseAuthRepository(
             phoneNormalized = normalizePhone(trimmedPhone),
             createdAt = System.currentTimeMillis(),
         )
-        db.collection("users").document(uid).set(profile).await()
+        syncStatusStore.trackAwait("user:$uid:profile", "Profile") {
+            db.collection("users").document(uid).set(profile).await()
+        }
         Unit
     }
 

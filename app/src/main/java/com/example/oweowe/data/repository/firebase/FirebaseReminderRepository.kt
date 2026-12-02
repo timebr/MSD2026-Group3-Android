@@ -4,6 +4,7 @@ import com.example.oweowe.data.model.Reminder
 import com.example.oweowe.data.repository.AppResult
 import com.example.oweowe.data.repository.ErrorReason
 import com.example.oweowe.data.repository.ReminderRepository
+import com.example.oweowe.sync.SyncStatusStore
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -20,6 +21,7 @@ import kotlinx.coroutines.tasks.await
 class FirebaseReminderRepository(
     private val auth: FirebaseAuth = Firebase.auth,
     private val db: FirebaseFirestore = Firebase.firestore,
+    private val syncStatusStore: SyncStatusStore = SyncStatusStore(),
 ) : ReminderRepository {
 
     private fun reminders(groupId: String) =
@@ -38,14 +40,18 @@ class FirebaseReminderRepository(
             return AppResult.Error(ErrorReason.NOT_ALLOWED)
         }
         val ref = reminders(groupId).document()
-        ref.set(
-            mapOf(
-                "id" to ref.id,
-                "groupId" to groupId,
-                "fromUserId" to uid,
-                "toUserId" to toUserId,
-                "amountOre" to amountOre,
-                "createdAt" to System.currentTimeMillis(),
+        syncStatusStore.trackWrite(
+            "reminder:${ref.id}",
+            "Reminder",
+            ref.set(
+                mapOf(
+                    "id" to ref.id,
+                    "groupId" to groupId,
+                    "fromUserId" to uid,
+                    "toUserId" to toUserId,
+                    "amountOre" to amountOre,
+                    "createdAt" to System.currentTimeMillis(),
+                ),
             ),
         )
         return AppResult.Success(Unit)

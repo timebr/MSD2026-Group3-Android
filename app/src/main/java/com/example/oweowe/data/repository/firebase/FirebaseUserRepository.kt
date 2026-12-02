@@ -4,6 +4,7 @@ import com.example.oweowe.data.model.User
 import com.example.oweowe.data.repository.AppResult
 import com.example.oweowe.data.repository.ErrorReason
 import com.example.oweowe.data.repository.UserRepository
+import com.example.oweowe.sync.SyncStatusStore
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -22,6 +23,7 @@ import kotlinx.coroutines.tasks.await
 class FirebaseUserRepository(
     private val auth: FirebaseAuth = Firebase.auth,
     db: FirebaseFirestore = Firebase.firestore,
+    private val syncStatusStore: SyncStatusStore = SyncStatusStore(),
 ) : UserRepository {
 
     private val users = db.collection("users")
@@ -70,7 +72,11 @@ class FirebaseUserRepository(
             if (photoUri != null) fields["photoUri"] = photoUri
             // No await(): Firestore applies the write locally at once and syncs it
             // when online (NFR1, NFR2).
-            users.document(user.uid).update(fields)
+            syncStatusStore.trackWrite(
+                "user:${user.uid}:profile",
+                "Profile",
+                users.document(user.uid).update(fields),
+            )
             Unit
         }
     }
@@ -78,7 +84,11 @@ class FirebaseUserRepository(
     override suspend fun setPushEnabled(enabled: Boolean): AppResult<Unit> {
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
         return firebaseCall {
-            users.document(uid).update("pushEnabled", enabled)
+            syncStatusStore.trackWrite(
+                "user:$uid:push",
+                "Notifications setting",
+                users.document(uid).update("pushEnabled", enabled),
+            )
             Unit
         }
     }

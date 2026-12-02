@@ -18,7 +18,6 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
 import com.google.firebase.firestore.snapshots
-import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -81,7 +80,7 @@ class FirebaseExpenseRepository(
         )
         if (receiptUri != null) data["receiptUri"] = receiptUri
         // No await(): shown as PENDING from the local cache, synced by Firestore.
-        track(ref.id, description.trim().ifBlank { category.trim() }, ref.set(data))
+        syncStatusStore.trackWrite(ref.id, description.trim().ifBlank { category.trim() }, ref.set(data))
         return AppResult.Success(Unit)
     }
 
@@ -126,7 +125,7 @@ class FirebaseExpenseRepository(
             "updatedAt" to System.currentTimeMillis(),
         )
         updates["receiptUri"] = receiptUri ?: FieldValue.delete()
-        track(expenseId, description.trim().ifBlank { category.trim() }, ref.update(updates))
+        syncStatusStore.trackWrite(expenseId, description.trim().ifBlank { category.trim() }, ref.update(updates))
         return AppResult.Success(Unit)
     }
 
@@ -141,7 +140,8 @@ class FirebaseExpenseRepository(
         if (!existing.exists() || existing.getString("type") != ExpenseType.EXPENSE.name) {
             return AppResult.Error(ErrorReason.NOT_ALLOWED)
         }
-        ref.delete()
+        val label = existing.getString("description").orEmpty().trim().ifBlank { "Expense" }
+        syncStatusStore.trackWrite(expenseId, label, ref.delete())
         return AppResult.Success(Unit)
     }
 
@@ -174,17 +174,7 @@ class FirebaseExpenseRepository(
             "createdBy" to uid,
             "createdAt" to System.currentTimeMillis(),
         )
-        track(ref.id, "Settlement", ref.set(data))
+        syncStatusStore.trackWrite(ref.id, "Settlement", ref.set(data))
         return AppResult.Success(Unit)
-    }
-
-    /**
-     * Firestore applies the write locally immediately (PENDING); this callback
-     * later records the server acknowledgement or the permanent failure (NFR4).
-     */
-    private fun track(documentId: String, label: String, task: Task<Void>) {
-        syncStatusStore.markPending(documentId, label)
-        task.addOnSuccessListener { syncStatusStore.markSynced(documentId) }
-            .addOnFailureListener { syncStatusStore.markFailed(documentId) }
     }
 }

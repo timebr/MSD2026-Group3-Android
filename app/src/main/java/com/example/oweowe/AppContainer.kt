@@ -48,13 +48,33 @@ class AppContainer(
     val syncStatusStore = SyncStatusStore()
 
     val authRepository: AuthRepository =
-        if (useFirebase) FirebaseAuthRepository() else FakeAuthRepository(fakeBackend)
+        if (useFirebase) {
+            FirebaseAuthRepository(syncStatusStore = syncStatusStore)
+        } else {
+            FakeAuthRepository(fakeBackend)
+        }
     val userRepository: UserRepository =
-        if (useFirebase) FirebaseUserRepository() else FakeUserRepository(fakeBackend)
+        if (useFirebase) {
+            FirebaseUserRepository(syncStatusStore = syncStatusStore)
+        } else {
+            FakeUserRepository(fakeBackend)
+        }
     val groupRepository: GroupRepository =
-        if (useFirebase) FirebaseGroupRepository() else FakeGroupRepository(fakeBackend)
+        if (useFirebase) {
+            FirebaseGroupRepository(syncStatusStore = syncStatusStore)
+        } else {
+            FakeGroupRepository(fakeBackend)
+        }
     val expenseRepository: ExpenseRepository =
-        if (useFirebase) FirebaseExpenseRepository(syncStatusStore) else FakeExpenseRepository(fakeBackend)
+        if (useFirebase) {
+            FirebaseExpenseRepository(syncStatusStore = syncStatusStore)
+        } else {
+            FakeExpenseRepository(fakeBackend)
+        }
     val reminderRepository: ReminderRepository =
-        if (useFirebase) FirebaseReminderRepository() else FakeReminderRepository(fakeBackend)
+        if (useFirebase) {
+            FirebaseReminderRepository(syncStatusStore = syncStatusStore)
+        } else {
+            FakeReminderRepository(fakeBackend)
+        }
 }

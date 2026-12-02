@@ -8,6 +8,7 @@ import com.example.oweowe.data.repository.ErrorReason
 import com.example.oweowe.data.repository.GroupRepository
 import com.example.oweowe.domain.BalanceCalculator
 import com.example.oweowe.domain.normalizePhone
+import com.example.oweowe.sync.SyncStatusStore
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -25,6 +26,7 @@ import kotlinx.coroutines.tasks.await
 class FirebaseGroupRepository(
     private val auth: FirebaseAuth = Firebase.auth,
     private val db: FirebaseFirestore = Firebase.firestore,
+    private val syncStatusStore: SyncStatusStore = SyncStatusStore(),
 ) : GroupRepository {
 
     private val groups = db.collection("groups")
@@ -65,7 +67,7 @@ class FirebaseGroupRepository(
             memberIds = listOf(uid),
         )
         // No await(): the write is in the local cache immediately and syncs later.
-        ref.set(group)
+        syncStatusStore.trackWrite("group:${ref.id}", group.name, ref.set(group))
         return AppResult.Success(ref.id)
     }
 
@@ -73,8 +75,12 @@ class FirebaseGroupRepository(
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
         if (name.isBlank()) return AppResult.Error(ErrorReason.UNKNOWN)
         if (!isMember(groupId, uid)) return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        groups.document(groupId).update(
-            mapOf("name" to name.trim(), "description" to description.trim()),
+        syncStatusStore.trackWrite(
+            "group:$groupId:details",
+            name.trim(),
+            groups.document(groupId).update(
+                mapOf("name" to name.trim(), "description" to description.trim()),
+            ),
         )
         return AppResult.Success(Unit)
     }
@@ -111,7 +117,11 @@ class FirebaseGroupRepository(
         val memberIds = currentMemberIds(groupId) ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
         if (callerId !in memberIds) return AppResult.Error(ErrorReason.NOT_ALLOWED)
         if (user.uid in memberIds) return AppResult.Error(ErrorReason.ALREADY_MEMBER)
-        groups.document(groupId).update("memberIds", FieldValue.arrayUnion(user.uid))
+        syncStatusStore.trackWrite(
+            "group:$groupId:member:${user.uid}",
+            "Member ${user.fullName}",
+            groups.document(groupId).update("memberIds", FieldValue.arrayUnion(user.uid)),
+        )
         return AppResult.Success(user)
     }
 
@@ -131,7 +141,11 @@ class FirebaseGroupRepository(
         if (!BalanceCalculator.isSettled(expenses, userId)) {
             return AppResult.Error(ErrorReason.BALANCE_NOT_ZERO)
         }
-        groups.document(groupId).update("memberIds", FieldValue.arrayRemove(userId))
+        syncStatusStore.trackWrite(
+            "group:$groupId:member:$userId",
+            "Member removal",
+            groups.document(groupId).update("memberIds", FieldValue.arrayRemove(userId)),
+        )
         return AppResult.Success(Unit)
     }
 
