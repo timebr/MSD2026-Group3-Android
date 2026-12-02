@@ -20,7 +20,14 @@ import com.example.oweowe.data.repository.firebase.FirebaseGroupRepository
 import com.example.oweowe.data.repository.firebase.FirebaseReminderRepository
 import com.example.oweowe.data.repository.firebase.FirebaseUserRepository
 import com.example.oweowe.sync.SyncStatusStore
+import com.example.oweowe.sync.pending.InMemoryPendingCommandStore
+import com.example.oweowe.sync.pending.PendingCommandProcessor
+import com.example.oweowe.sync.pending.PendingCommandQueue
+import com.example.oweowe.sync.pending.PendingCommandStore
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * The one place where implementations are wired. The UI only sees the repository
@@ -30,6 +37,8 @@ import com.google.firebase.auth.FirebaseAuth
 class AppContainer(
     val useFirebase: Boolean = false,
     val connectivityObserver: ConnectivityObserver = AlwaysOnlineObserver,
+    pendingCommandStore: PendingCommandStore = InMemoryPendingCommandStore(),
+    appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     /** Public so a debug menu or a test can turn the knobs (delay, failNextWith). */
     val fakeBackend = FakeBackend(startSignedInAs = if (useFirebase) null else SeedData.TIM)
@@ -77,4 +86,15 @@ class AppContainer(
         } else {
             FakeReminderRepository(fakeBackend)
         }
+
+    private val pendingCommandQueue = PendingCommandQueue(pendingCommandStore)
+
+    /** Replays offline member additions when the connection returns (NFR1). */
+    val pendingCommandProcessor = PendingCommandProcessor(
+        queue = pendingCommandQueue,
+        groupRepository = groupRepository,
+        syncStatusStore = syncStatusStore,
+        connectivity = connectivityObserver,
+        scope = appScope,
+    )
 }

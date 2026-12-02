@@ -5,6 +5,7 @@ import com.example.oweowe.data.model.ExpenseType
 import com.example.oweowe.data.model.User
 import com.example.oweowe.data.repository.AppResult
 import com.example.oweowe.data.model.Group
+import com.example.oweowe.data.repository.ErrorReason
 import com.example.oweowe.data.repository.GroupRepository
 import com.example.oweowe.data.repository.UserRepository
 import com.example.oweowe.data.repository.fake.FakeBackend
@@ -14,6 +15,8 @@ import com.example.oweowe.data.repository.fake.FakeReminderRepository
 import com.example.oweowe.data.repository.fake.FakeUserRepository
 import com.example.oweowe.data.repository.fake.SeedData
 import com.example.oweowe.domain.BalanceCalculator
+import com.example.oweowe.sync.pending.MemberLookup
+import com.example.oweowe.sync.pending.PendingMemberAdder
 import com.example.oweowe.ui.MainDispatcherRule
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -42,12 +45,14 @@ class GroupDetailsViewModelTest {
         groupId: String = SeedData.FLAT,
         userRepository: UserRepository = FakeUserRepository(db),
         groupRepository: GroupRepository = FakeGroupRepository(db),
+        pendingMemberAdder: PendingMemberAdder = PendingMemberAdder.Noop,
     ) = GroupDetailsViewModel(
         groupId = groupId,
         userRepository = userRepository,
         groupRepository = groupRepository,
         expenseRepository = FakeExpenseRepository(db),
         reminderRepository = FakeReminderRepository(db),
+        pendingMemberAdder = pendingMemberAdder,
         connectivity = AlwaysOnlineObserver,
     )
 
@@ -186,5 +191,49 @@ class GroupDetailsViewModelTest {
 
         assertTrue(!state.loading)
         assertTrue(state.members.isEmpty())
+    }
+
+    @Test
+    fun networkFailureAddingMember_isQueuedForAutomaticRetry() = runTest {
+        val db = backend(backgroundScope)
+        val pending = RecordingPendingMemberAdder()
+        val viewModel = viewModel(db, pendingMemberAdder = pending)
+        viewModel.uiState.first { !it.loading }
+        db.failNextWith = ErrorReason.NETWORK
+
+        viewModel.addMemberByEmail("maja@test.dk")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(Triple(SeedData.FLAT, MemberLookup.EMAIL, "maja@test.dk")),
+            pending.calls,
+        )
+        assertTrue(!viewModel.uiState.value.busy)
+    }
+
+    @Test
+    fun accountErrorAddingMember_isShownButNotQueued() = runTest {
+        val db = backend(backgroundScope)
+        val pending = RecordingPendingMemberAdder()
+        val viewModel = viewModel(db, pendingMemberAdder = pending)
+        viewModel.uiState.first { !it.loading }
+        db.failNextWith = ErrorReason.NO_ACCOUNT_WITH_EMAIL
+
+        viewModel.addMemberByEmail("nobody@test.dk")
+        advanceUntilIdle()
+
+        assertTrue(pending.calls.isEmpty())
+    }
+
+    private class RecordingPendingMemberAdder : PendingMemberAdder {
+        val calls = mutableListOf<Triple<String, MemberLookup, String>>()
+
+        override suspend fun enqueueAddMember(
+            groupId: String,
+            lookup: MemberLookup,
+            query: String,
+        ) {
+            calls += Triple(groupId, lookup, query)
+        }
     }
 }

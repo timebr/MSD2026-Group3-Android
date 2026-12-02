@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.oweowe.data.connectivity.ConnectivityManagerConnectivityObserver
 import com.example.oweowe.notifications.AndroidNotificationPresenter
 import com.example.oweowe.notifications.NotificationCoordinator
+import com.example.oweowe.sync.pending.SharedPreferencesPendingCommandStore
 import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +28,10 @@ class OweOweApplication : Application() {
         container = AppContainer(
             useFirebase = useFirebase,
             connectivityObserver = ConnectivityManagerConnectivityObserver(this),
+            pendingCommandStore = SharedPreferencesPendingCommandStore(this),
+            appScope = applicationScope,
         )
+        container.pendingCommandProcessor.start()
         notifications = NotificationCoordinator(
             authRepository = container.authRepository,
             userRepository = container.userRepository,
