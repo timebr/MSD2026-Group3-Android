@@ -37,13 +37,16 @@ The design document's NFR section is still empty. These are the Reliability QA
 requirements from the assignment, numbered so we can reference them. Replace
 with the design document's numbering once it exists.
 
-| ID   | Quality attribute | Requirement |
-| ---- | --- | --- |
-| NFR1 | Fault tolerance | A request that fails because the network is temporarily unavailable is retried in the background. |
-| NFR2 | Fault tolerance | Failed requests never stop the user from continuing to use the app. |
-| NFR3 | Offline availability | Previously retrieved data stays accessible when the device is offline. |
-| NFR4 | User feedback | The app shows whether a request is pending, successful or failed. |
-| NFR5 | User feedback | The user is notified when a previously failed request succeeds in the background. |
+| ID   | Quality attribute | Requirement | Measurable target |
+| ---- | --- | --- | --- |
+| NFR1 | Fault tolerance | A request that fails because the network is temporarily unavailable is retried in the background. | 100% of accepted offline writes are delivered after the connection returns, P95 ≤2 s and P99 ≤10 s after reconnect. |
+| NFR2 | Fault tolerance | Failed requests never stop the user from continuing to use the app. | 100% of requests resolve or fail within 15 s, 0 ANRs and 0 StrictMode main-thread violations in the demo flows, navigation is available within 100 ms, P95 frame time ≤32 ms while a request is pending or failed. |
+| NFR3 | Offline availability | Previously retrieved data stays accessible when the device is offline. | 100% of previously loaded data is readable offline, including after restart, P95 cold start to first cached content ≤1 s, 0 error screens for offline or timeout while a cache exists. |
+| NFR4 | User feedback | The app shows whether a request is pending, successful or failed. | 100% of write types expose PENDING / SYNCED / FAILED, P95 tap to visible PENDING ≤16 ms, 0 silent write requests in the demo flows. |
+| NFR5 | User feedback | The user is notified when a previously failed request succeeds in the background. | 100% of writes that stayed PENDING ≥1 s or were FAILED and later reach SYNCED produce exactly one notification, 0 duplicates, P95 acknowledgement to notification ≤500 ms while the app process is alive. |
+
+NFR5 notifications are local to the running app process, the limitation is
+documented in the architecture.
 
 ## Screens (from the low-fi wireframe)
 

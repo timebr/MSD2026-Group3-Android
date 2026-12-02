@@ -9,8 +9,11 @@ plan is in the backend plan document; the resulting structure is in
 
 1. **Firebase (Auth + Cloud Firestore) instead of a custom server or Supabase.**
    Built-in offline cache on Android and no server to run.
-2. **No Room, no custom outbox, no WorkManager.** Firestore's offline
-   persistence and write queue cover NFR1–NFR4, which means less code.
+2. **No Room and no WorkManager.** Firestore's offline persistence and write
+   queue cover NFR1–NFR4. The one operation that needs a server lookup before
+   it can write (add member by email or phone) uses a small SharedPreferences
+   command queue with 1 s / 2 s / 4 s retry backoff. WorkManager would be
+   overkill for one command type.
 3. **Free Spark plan, no Cloud Functions or FCM.** No credit card needed, and
    the demo runs on two emulators.
 4. **Repository interfaces with fake and Firestore implementations.** Frontend
@@ -40,6 +43,10 @@ plan is in the backend plan document; the resulting structure is in
     because each edit replaces the whole row.
 12. **A member can only be removed when their balance is 0.** This avoids
     orphaned debts.
+13. **Awaited Firebase requests have a 15 s deadline, background writes do
+    not.** `awaitWithTimeout` bounds user-visible waits and maps a timeout to
+    NETWORK. Genuine cancellation is rethrown. Firestore's own queue remains
+    the path for document writes (NFR1, NFR2).
 
 ## Known limitations
 

@@ -20,8 +20,11 @@ same PR as any change to the structure it describes.
 | DI | Manual wiring in `AppContainer.kt` | Picks Firebase when configured, otherwise the in-memory fakes. |
 | Tests | JUnit, kotlinx-coroutines-test, Turbine, Firebase Emulator Suite, Compose UI test | |
 
-Room, a custom outbox table and WorkManager were part of the first draft and
-were dropped: Firestore already provides the offline cache and the retry queue.
+Room and WorkManager were part of the first draft and were dropped: Firestore
+already provides the offline cache and retry queue for document writes. The one
+exception is an add-member request, which needs a server lookup before it can
+write. A small SharedPreferences command queue (`sync/pending/`) holds that
+intent and replays it on reconnect.
 
 ## Layers
 
@@ -49,6 +52,8 @@ were dropped: Firestore already provides the offline cache and the retry queue.
 NotificationCoordinator: listens to expenses, reminders and the sync state of
 own writes and posts local notifications (FR7, FR8, NFR5). SyncStatusStore
 turns Firestore metadata and write tasks into PENDING / SYNCED / FAILED.
+PendingCommandProcessor replays offline member lookups from a small persisted
+queue (NFR1).
 ```
 
 ## ViewModel layer
@@ -141,12 +146,29 @@ and a `Firestore…` implementation.
 3. Without a network, Firestore keeps the write in its pending queue and sends
    it automatically when the connection returns, also after an app restart
    (NFR1).
-4. `SyncStatusStore` combines Firestore's `hasPendingWrites` with the write
-   task callbacks: PENDING while queued, SYNCED after acknowledgement, FAILED
-   when the task is rejected (e.g. by Security Rules). Forms show the failure
-   reason; the user can retry the action (NFR4).
-5. When an own document switches from pending (or failed) to synced, the
-   `NotificationCoordinator` posts "… was synced in the background" (NFR5).
+4. An add-member request is different. It needs a server lookup for the email
+   or phone before it can write. If that lookup fails with NETWORK, the intent
+   goes into `sync/pending/` (SharedPreferences) and is replayed on reconnect
+   with 1 s / 2 s / 4 s backoff, at most three retries, before it is marked
+   FAILED (NFR1). An `ALREADY_MEMBER` result counts as success, so a double tap
+   or a retry after a lost response is idempotent.
+5. `SyncStatusStore` combines Firestore's `hasPendingWrites` with write task
+   callbacks: PENDING while queued, SYNCED after acknowledgement, FAILED when
+   the task is rejected (e.g. by Security Rules) or the command runs out of
+   retries. Forms, rows and the global banner show the state and the named
+   failure reason. The user can retry the action (NFR4).
+6. When an own document switches from pending (or failed) to synced after at
+   least 1 s, or after a FAILED state, `NotificationCoordinator` posts exactly
+   one "… was synced in the background" notification (NFR5). Fast online writes
+   are filtered out to avoid notification spam.
+
+## Deadlines (NFR2)
+
+Every awaited Firebase `Task` goes through `awaitWithTimeout` with a 15 s
+deadline (`data/repository/firebase/Helper.kt`). A timeout becomes
+`ErrorReason.NETWORK`, genuine coroutine cancellation is still rethrown.
+Firestore document writes stay on the fire-and-forget path, so no write blocks
+on the server.
 
 ## Read path (NFR3, NFR4)
 
@@ -154,6 +176,9 @@ and a `Firestore…` implementation.
 - Firestore serves the last known data from its offline cache when the device
   is offline; the UI shows an offline banner. Serving the cache does not throw,
   so offline still shows data rather than the error state.
+- A server read that times out is treated like an unavailable network. The
+  group-members lookup falls back to the Firestore cache when one exists, so a
+  timeout does not turn a cached screen into an error (NFR2, NFR3).
 - A listener error (e.g. Security Rules, a revoked session) reaches the
   ViewModel as a thrown exception. `retryOnReadError`
   (`ui/components/ReadErrorRetry.kt`) turns it into the screen's `loadError`
@@ -217,4 +242,4 @@ The rules cannot calculate balances, so "remove only with balance 0" and
 | ViewModel | Each ViewModel against `Fake…` repositories: UiState for loading, success, pending and error (Turbine) | JVM |
 | Integration | Auth, group, expense, reminder repositories and Security Rules, seeded with a fixed scenario | Instrumented tests on the Android emulator against the Firebase Emulator Suite (`adb reverse tcp:9099 tcp:9099` and `tcp:8080`) |
 | Contract | The same test cases against `Fake…` and `Firestore…` | Both of the above |
-| Manual / demo | Airplane mode on, add an expense, see pending, reconnect, see synced and the notification; second emulator receives the FR7 notification | Two Android emulators against the real Spark project; recorded for the demo video |
+| Manual / demo | Airplane mode on, add an expense and a member, see pending, reconnect, see both synced and the notification, second emulator receives the FR7 notification | Two Android emulators against the real Spark project, recorded for the demo video |
