@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -37,13 +38,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.oweowe.ui.components.SheetScoped
+import com.example.oweowe.ui.components.SyncStatusBanner
 import com.example.oweowe.ui.expense.AddExpenseSheet
 import com.example.oweowe.ui.navigation.NavRoutes
 import com.example.oweowe.ui.navigation.OweOweNavHost
+import com.example.oweowe.ui.sync.SyncStatusViewModel
 import com.example.oweowe.ui.theme.OweOweTheme
 
 class MainActivity : ComponentActivity() {
@@ -88,6 +92,9 @@ private fun tabFor(route: String?): BottomBarTab? =
 fun OweOweApp(container: AppContainer) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val syncStatusViewModel: SyncStatusViewModel =
+        viewModel(factory = SyncStatusViewModel.factory(container))
+    val syncStatus by syncStatusViewModel.uiState.collectAsStateWithLifecycle()
 
     // FR7: Android 13+ needs a runtime grant before local notifications appear.
     val notificationPermission = rememberLauncherForActivityResult(
@@ -184,12 +191,19 @@ fun OweOweApp(container: AppContainer) {
             }
         },
     ) { padding ->
-        OweOweNavHost(
-            navController = navController,
-            container = container,
+        Column(
             // Only the bar's height; each screen's own Scaffold insets its top bar.
-            modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
-        )
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = padding.calculateBottomPadding()),
+        ) {
+            OweOweNavHost(
+                navController = navController,
+                container = container,
+                modifier = Modifier.weight(1f),
+            )
+            SyncStatusBanner(state = syncStatus)
+        }
         if (showAddExpenseSheet) {
             SheetScoped {
                 AddExpenseSheet(

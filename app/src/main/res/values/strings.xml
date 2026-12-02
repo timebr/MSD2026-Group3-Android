@@ -22,6 +22,9 @@
     <string name="sync_synced">Synced</string>
     <string name="sync_failed">Failed</string>
     <string name="cd_sync_status">Sync status: %1$s</string>
+    <string name="sync_banner_syncing">Syncing %1$d changes…</string>
+    <string name="sync_banner_failed">%1$d changes failed to sync</string>
+    <string name="sync_banner_syncing_and_failed">Syncing %1$d changes · %2$d failed</string>
 
     <!-- Error reasons mapped from ErrorReason -->
     <string name="error_network">You\'re offline. This will be retried when you\'re back online.</string>
