@@ -13,7 +13,11 @@ import kotlinx.coroutines.withContext
  */
 class SharedPreferencesPendingCommandStore(context: Context) : PendingCommandStore {
 
-    private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+
+    private val preferences by lazy {
+        appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    }
 
     override suspend fun read(): List<PendingCommand> = withContext(Dispatchers.IO) {
         preferences.getStringSet(KEY_COMMANDS, emptySet())

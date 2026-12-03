@@ -39,9 +39,11 @@ class FirebaseAuthRepository(
             phoneNormalized = normalizePhone(trimmedPhone),
             createdAt = System.currentTimeMillis(),
         )
-        syncStatusStore.trackAwait("user:$uid:profile", "Profile") {
-            db.collection("users").document(uid).set(profile).awaitWithTimeout()
-        }
+        syncStatusStore.trackAwait(
+            "user:$uid:profile",
+            "Profile",
+            db.collection("users").document(uid).set(profile),
+        )
         Unit
     }
 

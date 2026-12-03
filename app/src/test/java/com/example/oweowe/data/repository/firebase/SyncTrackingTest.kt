@@ -10,8 +10,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -71,14 +69,30 @@ class SyncTrackingTest {
 
     @Test
     fun awaitedWriteTracksPendingAndSynced() = runTest {
-        var completed = false
-
-        store.trackAwait("g1", "Flat") {
-            assertEquals(SyncStatus.PENDING, store.statusFor("g1", metadataHasPendingWrites = true))
-            completed = true
+        val source = TaskCompletionSource<Void>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            store.trackAwait("g1", "Flat", source.task)
         }
 
-        assertTrue(completed)
+        assertEquals(SyncStatus.PENDING, store.statusFor("g1", metadataHasPendingWrites = true))
+
+        source.setResult(null)
+        job.join()
+
+        assertEquals(SyncStatus.SYNCED, store.statusFor("g1", metadataHasPendingWrites = false))
+    }
+
+    @Test
+    fun cancelledAwaitStillMarksTheWriteSyncedWhenTheTaskCompletes() = runTest {
+        val source = TaskCompletionSource<Void>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            store.trackAwait("g1", "Flat", source.task)
+        }
+        assertEquals(SyncStatus.PENDING, store.statusFor("g1", metadataHasPendingWrites = true))
+
+        job.cancel()
+        source.setResult(null)
+
         assertEquals(SyncStatus.SYNCED, store.statusFor("g1", metadataHasPendingWrites = false))
     }
 
@@ -87,10 +101,10 @@ class SyncTrackingTest {
         val error = IllegalStateException("boom")
 
         val thrown = runCatching {
-            store.trackAwait("g1", "Flat") { throw error }
+            store.trackAwait("g1", "Flat", Tasks.forException<Void>(error))
         }.exceptionOrNull()
 
-        assertSame(error, thrown)
+        assertEquals("boom", thrown?.message)
         assertEquals(SyncStatus.FAILED, store.statusFor("g1", metadataHasPendingWrites = false))
     }
 }
