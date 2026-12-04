@@ -62,7 +62,9 @@ class FirebaseUserRepository(
         val mail = email.trim().lowercase()
         if (!mail.contains("@")) return AppResult.Error(ErrorReason.INVALID_EMAIL)
 
-        return firebaseCall {
+        val statusId = "user:${user.uid}:profile"
+        syncStatusStore.markPending(statusId, "Profile")
+        val result = firebaseCall {
             // The email is the sign-in identity, so Auth and the profile document
             // must move together. Auth may demand a recent sign-in for this.
             if (user.email != mail) user.updateEmail(mail).awaitWithTimeout()
@@ -72,23 +74,29 @@ class FirebaseUserRepository(
             // No await(): Firestore applies the write locally at once and syncs it
             // when online (NFR1, NFR2).
             syncStatusStore.trackWrite(
-                "user:${user.uid}:profile",
+                statusId,
                 "Profile",
                 users.document(user.uid).update(fields),
             )
             Unit
         }
+        if (result is AppResult.Error) syncStatusStore.markFailed(statusId)
+        return result
     }
 
     override suspend fun setPushEnabled(enabled: Boolean): AppResult<Unit> {
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        return firebaseCall {
+        val statusId = "user:$uid:push"
+        syncStatusStore.markPending(statusId, "Notifications setting")
+        val result = firebaseCall {
             syncStatusStore.trackWrite(
-                "user:$uid:push",
+                statusId,
                 "Notifications setting",
                 users.document(uid).update("pushEnabled", enabled),
             )
             Unit
         }
+        if (result is AppResult.Error) syncStatusStore.markFailed(statusId)
+        return result
     }
 }

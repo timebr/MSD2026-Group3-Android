@@ -36,7 +36,7 @@ class NotificationCoordinator(
     private val expenseRepository: ExpenseRepository,
     private val reminderRepository: ReminderRepository,
     private val syncStatusStore: SyncStatusStore,
-    private val presenter: AndroidNotificationPresenter,
+    private val presenter: NotificationPresenter,
     private val scope: CoroutineScope,
 ) {
     private var job: Job? = null

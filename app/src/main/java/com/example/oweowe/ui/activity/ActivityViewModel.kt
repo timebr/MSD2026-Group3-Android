@@ -18,6 +18,9 @@ import com.example.oweowe.data.repository.ReminderRepository
 import com.example.oweowe.data.repository.UserRepository
 import com.example.oweowe.domain.BalanceCalculator
 import com.example.oweowe.ui.components.retryOnReadError
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,6 +29,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 
 /** One transaction row in the S5 list, with its sync status (NFR4). */
@@ -61,7 +66,7 @@ data class ActivityUiState(
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ActivityViewModel(
-    userRepository: UserRepository,
+    private val userRepository: UserRepository,
     groupRepository: GroupRepository,
     private val expenseRepository: ExpenseRepository,
     private val reminderRepository: ReminderRepository,
@@ -81,10 +86,8 @@ class ActivityViewModel(
                 flowOf(emptyActivity(inputs))
             } else {
                 val expenses = expensesOfAll(inputs.groups)
-                val users = userRepository.observeUsers(
-                    inputs.groups.flatMap { it.memberIds }.distinct(),
-                )
-                val reminders = reminderRepository.observeRemindersForMe()
+                val users = observeUsers(inputs.groups.flatMap { it.memberIds }.distinct())
+                val reminders = remindersForMe()
                 combine(expenses, users, reminders) { e, u, r -> buildUiState(inputs, e, u, r) }
             }
         }
@@ -151,10 +154,49 @@ class ActivityViewModel(
     }
 
     /** Combines the per-group expense flows into one list. */
+    /**
+     * Combines the per-group expense flows into one list.
+     *
+     * Flows that never emit the first value keep the whole screen loading, so we
+     * seed each group with an empty list and re-try slow listeners independently.
+     */
     private fun expensesOfAll(groups: List<Group>): Flow<List<Expense>> =
-        combine(groups.map { group -> expenseRepository.observeExpenses(group.id) }) { lists ->
+        combine(groups.map { group -> expensesOf(group.id) }) { lists ->
             lists.toList().flatten()
         }
+
+    private fun expensesOf(groupId: String): Flow<List<Expense>> =
+        expenseRepository.observeExpenses(groupId)
+            .onStart { emit(emptyList()) }
+            .retryWhen { cause, attempt ->
+                if (cause is CancellationException && cause !is TimeoutCancellationException) {
+                    return@retryWhen false
+                }
+                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
+                true
+            }
+
+    private fun remindersForMe(): Flow<List<Reminder>> =
+        reminderRepository.observeRemindersForMe()
+            .onStart { emit(emptyList()) }
+            .retryWhen { cause, attempt ->
+                if (cause is CancellationException && cause !is TimeoutCancellationException) {
+                    return@retryWhen false
+                }
+                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
+                true
+            }
+
+    private fun observeUsers(uids: List<String>): Flow<List<User>> =
+        userRepository.observeUsers(uids)
+            .onStart { emit(emptyList()) }
+            .retryWhen { cause, attempt ->
+                if (cause is CancellationException && cause !is TimeoutCancellationException) {
+                    return@retryWhen false
+                }
+                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
+                true
+            }
 
     private data class ActivityInputs(
         val me: User?,

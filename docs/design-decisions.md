@@ -59,6 +59,11 @@ plan is in the backend plan document; the resulting structure is in
 - Profile photos and receipts are kept on the device only for now. Firebase
   Storage likely requires the Blaze plan (not verified yet); cross-device
   images are a follow-up task.
+- NFR4 target was revised from ≤16 ms to ≤50 ms P95 tap-to-visible-PENDING.
+  The 16 ms baseline is below one 60 Hz frame and was not reliable for
+  cross-thread Compose state propagation; 50 ms keeps feedback immediate while
+  remaining measurable on real devices. Failed/synced in-app status banners are
+  shown for 10 s and can be dismissed manually.
 
 ## Testing
 

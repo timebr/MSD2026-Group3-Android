@@ -25,6 +25,8 @@
     <string name="sync_banner_syncing">Syncing %1$d changes…</string>
     <string name="sync_banner_failed">%1$d changes failed to sync</string>
     <string name="sync_banner_syncing_and_failed">Syncing %1$d changes · %2$d failed</string>
+    <string name="sync_banner_synced">%1$s synced</string>
+    <string name="sync_banner_dismiss">Dismiss sync status</string>
 
     <!-- Error reasons mapped from ErrorReason -->
     <string name="error_network">You\'re offline. This will be retried when you\'re back online.</string>

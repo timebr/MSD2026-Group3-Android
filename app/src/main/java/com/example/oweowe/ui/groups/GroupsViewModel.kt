@@ -9,6 +9,7 @@ import com.example.oweowe.AppContainer
 import com.example.oweowe.SelectedGroupStore
 import com.example.oweowe.data.connectivity.ConnectivityObserver
 import com.example.oweowe.data.model.Group
+import com.example.oweowe.data.model.User
 import com.example.oweowe.data.repository.AppResult
 import com.example.oweowe.data.repository.ExpenseRepository
 import com.example.oweowe.data.repository.GroupRepository
@@ -16,7 +17,10 @@ import com.example.oweowe.data.repository.UserRepository
 import com.example.oweowe.domain.BalanceCalculator
 import com.example.oweowe.ui.components.WriteState
 import com.example.oweowe.ui.components.retryOnReadError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +33,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -79,7 +85,7 @@ class GroupsViewModel(
 
     val uiState: StateFlow<GroupsUiState> = combine(
         groupRepository.observeMyGroups(),
-        userRepository.observeMe(),
+        observeMe(),
         connectivity.isOnline,
         selectedGroupId,
     ) { groups, me, online, selectedId ->
@@ -121,14 +127,34 @@ class GroupsViewModel(
     }
 
     private fun summary(group: Group, meId: String): Flow<GroupRow> =
-        expenseRepository.observeExpenses(group.id).map { expenses ->
-            GroupRow(
-                summary = GroupSummary(group, BalanceCalculator.balances(expenses)[meId] ?: 0L),
-                // Same "most recent activity" rule as S3 Home, so the two agree.
-                lastActivity = (expenses.maxOfOrNull { it.createdAt } ?: 0L)
-                    .coerceAtLeast(group.createdAt),
-            )
-        }
+        expenseRepository.observeExpenses(group.id)
+            .onStart { emit(emptyList()) }
+            .retryWhen { cause, attempt ->
+                if (cause is CancellationException && cause !is TimeoutCancellationException) {
+                    return@retryWhen false
+                }
+                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
+                true
+            }
+            .map { expenses ->
+                GroupRow(
+                    summary = GroupSummary(group, BalanceCalculator.balances(expenses)[meId] ?: 0L),
+                    // Same "most recent activity" rule as S3 Home, so the two agree.
+                    lastActivity = (expenses.maxOfOrNull { it.createdAt } ?: 0L)
+                        .coerceAtLeast(group.createdAt),
+                )
+            }
+
+    private fun observeMe(): Flow<User?> =
+        userRepository.observeMe()
+            .onStart { emit(null) }
+            .retryWhen { cause, attempt ->
+                if (cause is CancellationException && cause !is TimeoutCancellationException) {
+                    return@retryWhen false
+                }
+                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
+                true
+            }
 
     private data class GroupRow(val summary: GroupSummary, val lastActivity: Long)
 

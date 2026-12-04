@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -31,11 +33,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -57,7 +61,11 @@ class MainActivity : ComponentActivity() {
         val container = (application as OweOweApplication).container
         setContent {
             OweOweTheme {
-                OweOweApp(container = container)
+                val startupState by container.startupState.collectAsStateWithLifecycle()
+                when (startupState) {
+                    StartupState.Loading -> StartupScreen()
+                    is StartupState.Ready -> OweOweApp(container = container)
+                }
             }
         }
     }
@@ -95,6 +103,7 @@ fun OweOweApp(container: AppContainer) {
     val syncStatusViewModel: SyncStatusViewModel =
         viewModel(factory = SyncStatusViewModel.factory(container))
     val syncStatus by syncStatusViewModel.uiState.collectAsStateWithLifecycle()
+    val recentSynced by syncStatusViewModel.recentSynced.collectAsStateWithLifecycle()
 
     // FR7: Android 13+ needs a runtime grant before local notifications appear.
     val notificationPermission = rememberLauncherForActivityResult(
@@ -202,7 +211,11 @@ fun OweOweApp(container: AppContainer) {
                 container = container,
                 modifier = Modifier.weight(1f),
             )
-            SyncStatusBanner(state = syncStatus)
+            SyncStatusBanner(
+                state = syncStatus,
+                recentSynced = recentSynced,
+                onDismissRecentSynced = syncStatusViewModel::dismissRecentSynced,
+            )
         }
         if (showAddExpenseSheet) {
             SheetScoped {
@@ -213,5 +226,23 @@ fun OweOweApp(container: AppContainer) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun StartupScreen() {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator()
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun StartupScreenPreview() {
+    OweOweTheme {
+        StartupScreen()
     }
 }

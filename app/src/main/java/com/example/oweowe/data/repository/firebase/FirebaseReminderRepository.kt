@@ -29,18 +29,22 @@ class FirebaseReminderRepository(
     override suspend fun sendReminder(groupId: String, toUserId: String, amountOre: Long): AppResult<Unit> {
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
         if (amountOre < 0) return AppResult.Error(ErrorReason.INVALID_AMOUNT)
+        val ref = reminders(groupId).document()
+        val statusId = "reminder:${ref.id}"
+        syncStatusStore.markPending(statusId, "Reminder")
         val group = try {
             db.collection("groups").document(groupId).get().awaitWithTimeout()
         } catch (e: Exception) {
+            syncStatusStore.markFailed(statusId)
             return AppResult.Error(e.toErrorReason())
         }
         val memberIds = (group.get("memberIds") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
         if (uid !in memberIds || toUserId !in memberIds) {
+            syncStatusStore.markFailed(statusId)
             return AppResult.Error(ErrorReason.NOT_ALLOWED)
         }
-        val ref = reminders(groupId).document()
         syncStatusStore.trackWrite(
-            "reminder:${ref.id}",
+            statusId,
             "Reminder",
             ref.set(
                 mapOf(

@@ -156,19 +156,31 @@ and a `Firestore…` implementation.
    callbacks: PENDING while queued, SYNCED after acknowledgement, FAILED when
    the task is rejected (e.g. by Security Rules) or the command runs out of
    retries. Forms, rows and the global banner show the state and the named
-   failure reason. The user can retry the action (NFR4).
+   failure reason. The user can retry the action. P95 tap to visible PENDING is
+   ≤50 ms, a target chosen because 16 ms is below one 60 Hz frame and does not
+   reliably cover cross-thread Compose state propagation (NFR4). Failed and
+   synced status banners remain visible in-app for 10 s and can be dismissed
+   manually.
 6. When an own document switches from pending (or failed) to synced after at
    least 1 s, or after a FAILED state, `NotificationCoordinator` posts exactly
    one "… was synced in the background" notification (NFR5). Fast online writes
    are filtered out to avoid notification spam.
 
-## Deadlines (NFR2)
+## Deadlines and responsiveness (NFR2, NFR3)
 
 Every awaited Firebase `Task` goes through `awaitWithTimeout` with a 15 s
 deadline (`data/repository/firebase/Helper.kt`). A timeout becomes
 `ErrorReason.NETWORK`, genuine coroutine cancellation is still rethrown.
 Firestore document writes stay on the fire-and-forget path, so no write blocks
 on the server.
+
+For NFR3, Firebase Auth/Firestore initialization and session restoration run on
+background coroutines. `SessionStore` caches the last signed-in UID so the app
+can choose the initial screen without blocking the main thread on Firebase Auth
+disk reads. Startup readiness exposes `StartupState`, and non-critical work
+(pending command replay, notification coordinator observers) starts after the
+first ready state. The cold-start target is measured as P95 to first cached
+content on a release build.
 
 ## Read path (NFR3, NFR4)
 

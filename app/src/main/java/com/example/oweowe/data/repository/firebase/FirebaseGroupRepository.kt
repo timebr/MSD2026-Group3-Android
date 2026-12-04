@@ -55,30 +55,39 @@ class FirebaseGroupRepository(
 
     override suspend fun createGroup(name: String, description: String): AppResult<String> {
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        if (name.isBlank()) return AppResult.Error(ErrorReason.UNKNOWN)
+        val label = name.trim()
+        if (label.isBlank()) return AppResult.Error(ErrorReason.UNKNOWN)
         val ref = groups.document()
+        val statusId = "group:${ref.id}"
+        syncStatusStore.markPending(statusId, label)
         val group = Group(
             id = ref.id,
-            name = name.trim(),
+            name = label,
             description = description.trim(),
             createdBy = uid,
             createdAt = System.currentTimeMillis(),
             memberIds = listOf(uid),
         )
         // No await(): the write is in the local cache immediately and syncs later.
-        syncStatusStore.trackWrite("group:${ref.id}", group.name, ref.set(group))
+        syncStatusStore.trackWrite(statusId, label, ref.set(group))
         return AppResult.Success(ref.id)
     }
 
     override suspend fun updateDetails(groupId: String, name: String, description: String): AppResult<Unit> {
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        if (name.isBlank()) return AppResult.Error(ErrorReason.UNKNOWN)
-        if (!isMember(groupId, uid)) return AppResult.Error(ErrorReason.NOT_ALLOWED)
+        val label = name.trim()
+        if (label.isBlank()) return AppResult.Error(ErrorReason.UNKNOWN)
+        val statusId = "group:$groupId:details"
+        syncStatusStore.markPending(statusId, label)
+        if (!isMember(groupId, uid)) {
+            syncStatusStore.markFailed(statusId)
+            return AppResult.Error(ErrorReason.NOT_ALLOWED)
+        }
         syncStatusStore.trackWrite(
-            "group:$groupId:details",
-            name.trim(),
+            statusId,
+            label,
             groups.document(groupId).update(
-                mapOf("name" to name.trim(), "description" to description.trim()),
+                mapOf("name" to label, "description" to description.trim()),
             ),
         )
         return AppResult.Success(Unit)
@@ -86,39 +95,78 @@ class FirebaseGroupRepository(
 
     override suspend fun addMemberByEmail(groupId: String, email: String): AppResult<User> {
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        if (!isMember(groupId, uid)) return AppResult.Error(ErrorReason.NOT_ALLOWED)
+        val address = email.trim().lowercase()
+        val statusId = "group:$groupId:member:$address"
+        val label = "Member $address"
+        // NFR4: the lookup can take a network round trip, so show PENDING before it.
+        syncStatusStore.markPending(statusId, label)
+        if (!isMember(groupId, uid)) {
+            syncStatusStore.markFailed(statusId)
+            return AppResult.Error(ErrorReason.NOT_ALLOWED)
+        }
         val user = try {
-            val doc = users.whereEqualTo("email", email.trim().lowercase()).limit(1).get().awaitWithTimeout()
+            val doc = users.whereEqualTo("email", address).limit(1).get().awaitWithTimeout()
                 .documents.firstOrNull()
             doc?.toUser()
         } catch (e: Exception) {
+            syncStatusStore.markFailed(statusId)
             return AppResult.Error(e.toErrorReason())
-        } ?: return AppResult.Error(ErrorReason.NO_ACCOUNT_WITH_EMAIL)
-        return addMember(groupId, uid, user)
+        } ?: run {
+            syncStatusStore.markFailed(statusId)
+            return AppResult.Error(ErrorReason.NO_ACCOUNT_WITH_EMAIL)
+        }
+        return addMember(groupId, uid, user, statusId)
     }
 
     override suspend fun addMemberByPhone(groupId: String, phone: String): AppResult<User> {
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        if (!isMember(groupId, uid)) return AppResult.Error(ErrorReason.NOT_ALLOWED)
         val normalized = normalizePhone(phone)
         if (normalized.isEmpty()) return AppResult.Error(ErrorReason.NO_ACCOUNT_WITH_PHONE)
+        val statusId = "group:$groupId:member:$normalized"
+        val label = "Member $normalized"
+        // NFR4: the lookup can take a network round trip, so show PENDING before it.
+        syncStatusStore.markPending(statusId, label)
+        if (!isMember(groupId, uid)) {
+            syncStatusStore.markFailed(statusId)
+            return AppResult.Error(ErrorReason.NOT_ALLOWED)
+        }
         val user = try {
             val doc = users.whereEqualTo("phoneNormalized", normalized).limit(1).get().awaitWithTimeout()
                 .documents.firstOrNull()
             doc?.toUser()
         } catch (e: Exception) {
+            syncStatusStore.markFailed(statusId)
             return AppResult.Error(e.toErrorReason())
-        } ?: return AppResult.Error(ErrorReason.NO_ACCOUNT_WITH_PHONE)
-        return addMember(groupId, uid, user)
+        } ?: run {
+            syncStatusStore.markFailed(statusId)
+            return AppResult.Error(ErrorReason.NO_ACCOUNT_WITH_PHONE)
+        }
+        return addMember(groupId, uid, user, statusId)
     }
 
-    private suspend fun addMember(groupId: String, callerId: String, user: User): AppResult<User> {
-        val memberIds = currentMemberIds(groupId) ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        if (callerId !in memberIds) return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        if (user.uid in memberIds) return AppResult.Error(ErrorReason.ALREADY_MEMBER)
+    private suspend fun addMember(
+        groupId: String,
+        callerId: String,
+        user: User,
+        statusId: String = "group:$groupId:member:${user.uid}",
+    ): AppResult<User> {
+        val label = "Member ${user.fullName}"
+        syncStatusStore.markPending(statusId, label)
+        val memberIds = currentMemberIds(groupId) ?: run {
+            syncStatusStore.markFailed(statusId)
+            return AppResult.Error(ErrorReason.NOT_ALLOWED)
+        }
+        if (callerId !in memberIds) {
+            syncStatusStore.markFailed(statusId)
+            return AppResult.Error(ErrorReason.NOT_ALLOWED)
+        }
+        if (user.uid in memberIds) {
+            syncStatusStore.markFailed(statusId)
+            return AppResult.Error(ErrorReason.ALREADY_MEMBER)
+        }
         syncStatusStore.trackWrite(
-            "group:$groupId:member:${user.uid}",
-            "Member ${user.fullName}",
+            statusId,
+            label,
             groups.document(groupId).update("memberIds", FieldValue.arrayUnion(user.uid)),
         )
         return AppResult.Success(user)
@@ -127,21 +175,30 @@ class FirebaseGroupRepository(
     override suspend fun removeMember(groupId: String, userId: String): AppResult<Unit> {
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
         if (userId == uid) return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        val memberIds = currentMemberIds(groupId) ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        if (uid !in memberIds) return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        if (userId !in memberIds) return AppResult.Error(ErrorReason.NOT_ALLOWED)
+        val statusId = "group:$groupId:member:$userId"
+        syncStatusStore.markPending(statusId, "Member removal")
+        val memberIds = currentMemberIds(groupId) ?: run {
+            syncStatusStore.markFailed(statusId)
+            return AppResult.Error(ErrorReason.NOT_ALLOWED)
+        }
+        if (uid !in memberIds || userId !in memberIds) {
+            syncStatusStore.markFailed(statusId)
+            return AppResult.Error(ErrorReason.NOT_ALLOWED)
+        }
 
         val expenses = try {
             groups.document(groupId).collection("expenses").get().awaitWithTimeout()
                 .documents.map { it.toExpense(groupId, SyncStatus.SYNCED) }
         } catch (e: Exception) {
+            syncStatusStore.markFailed(statusId)
             return AppResult.Error(e.toErrorReason())
         }
         if (!BalanceCalculator.isSettled(expenses, userId)) {
+            syncStatusStore.markFailed(statusId)
             return AppResult.Error(ErrorReason.BALANCE_NOT_ZERO)
         }
         syncStatusStore.trackWrite(
-            "group:$groupId:member:$userId",
+            statusId,
             "Member removal",
             groups.document(groupId).update("memberIds", FieldValue.arrayRemove(userId)),
         )

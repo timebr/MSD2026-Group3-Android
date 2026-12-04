@@ -25,6 +25,8 @@ import com.example.oweowe.ui.components.errorReasonRes
 import com.example.oweowe.ui.components.retryOnReadError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +39,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -69,7 +73,7 @@ data class HomeUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
     private val authRepository: AuthRepository,
-    userRepository: UserRepository,
+    private val userRepository: UserRepository,
     groupRepository: GroupRepository,
     private val expenseRepository: ExpenseRepository,
     private val reminderRepository: ReminderRepository,
@@ -111,9 +115,31 @@ class HomeViewModel(
         }
 
     private fun lastActivity(group: Group): Flow<Pair<Group, Long>> =
-        expenseRepository.observeExpenses(group.id).map { expenses ->
+        observeGroupExpenses(group.id).map { expenses ->
             group to (expenses.maxOfOrNull { it.createdAt } ?: 0L).coerceAtLeast(group.createdAt)
         }
+
+    private fun observeGroupExpenses(groupId: String): Flow<List<Expense>> =
+        expenseRepository.observeExpenses(groupId)
+            .onStart { emit(emptyList()) }
+            .retryWhen { cause, attempt ->
+                if (cause is CancellationException && cause !is TimeoutCancellationException) {
+                    return@retryWhen false
+                }
+                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
+                true
+            }
+
+    private fun observeUsers(uids: List<String>): Flow<List<User>> =
+        userRepository.observeUsers(uids)
+            .onStart { emit(emptyList()) }
+            .retryWhen { cause, attempt ->
+                if (cause is CancellationException && cause !is TimeoutCancellationException) {
+                    return@retryWhen false
+                }
+                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
+                true
+            }
 
     // Must come after currentGroup / _messages: `launch` on Main.immediate can
     // start the collector before the constructor returns.
@@ -133,8 +159,8 @@ class HomeViewModel(
                 flowOf(HomeUiState(loading = false, offline = !inputs.online, me = inputs.me, reminderBusy = inputs.busy))
             } else {
                 combine(
-                    expenseRepository.observeExpenses(group.id),
-                    userRepository.observeUsers(group.memberIds),
+                    observeGroupExpenses(group.id),
+                    observeUsers(group.memberIds),
                 ) { expenses, users ->
                     buildUiState(inputs, group, expenses, users)
                 }

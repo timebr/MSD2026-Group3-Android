@@ -12,10 +12,12 @@ import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 
@@ -63,4 +65,4 @@ internal fun FirebaseAuth.uidFlow(): Flow<String?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser?.uid) }
     addAuthStateListener(listener)
     awaitClose { removeAuthStateListener(listener) }
-}
+}.flowOn(Dispatchers.IO)
