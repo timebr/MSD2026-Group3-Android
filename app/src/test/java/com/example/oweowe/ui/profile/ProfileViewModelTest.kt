@@ -134,7 +134,7 @@ class ProfileViewModelTest {
     }
 
     @Test
-    fun saveProfile_storesTheCopiedPhoto() = runTest {
+    fun saveProfile_storesTheCopiedPhotoAndRefreshesTheState() = runTest {
         val db = backend()
         val viewModel = viewModel(db)
         viewModel.editState.first { it.loadedFromMe }
@@ -143,6 +143,9 @@ class ProfileViewModelTest {
         advanceUntilIdle()
 
         assertEquals("/files/avatars/new.jpg", me(db).photoUri)
+        assertEquals("/files/avatars/new.jpg", viewModel.editState.value.photoUri)
+        val state = viewModel.uiState.first { it.me?.photoUri == "/files/avatars/new.jpg" }
+        assertEquals("/files/avatars/new.jpg", state.me?.photoUri)
     }
 
     @Test
