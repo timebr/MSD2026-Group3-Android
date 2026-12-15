@@ -321,7 +321,7 @@ private fun GroupMemberRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        InitialsAvatar(name = member.user.fullName)
+        InitialsAvatar(name = member.user.fullName, photoPath = member.user.photoUri)
         Column(
             modifier = Modifier
                 .weight(1f)
