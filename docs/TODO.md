@@ -2,7 +2,7 @@
 
 ## App
 - [x] Resolve GH Issues. -> Jose
-    - [ ] Review PRs. -> Whoever
+    - [x] Review PRs. -> Whoever
 
 ## Documents
 ### Design Document - _[3 Pages Max]_
