@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 /** One transaction row in the S5 list, with its sync status (NFR4). */
@@ -61,7 +62,7 @@ data class ActivityUiState(
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ActivityViewModel(
-    userRepository: UserRepository,
+    private val userRepository: UserRepository,
     groupRepository: GroupRepository,
     private val expenseRepository: ExpenseRepository,
     private val reminderRepository: ReminderRepository,
@@ -71,27 +72,28 @@ class ActivityViewModel(
     /** NFR4: one tap on "Try again" in the error state re-collects the reads. */
     private val retryTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    val uiState: StateFlow<ActivityUiState> = combine(
+    private val dataState: Flow<ActivityUiState> = combine(
         userRepository.observeMe(),
         groupRepository.observeMyGroups(),
-        connectivity.isOnline,
-    ) { me, groups, online -> ActivityInputs(me, groups, online) }
+    ) { me, groups -> ActivityInputs(me, groups) }
         .flatMapLatest { inputs ->
             if (inputs.groups.isEmpty()) {
                 flowOf(emptyActivity(inputs))
             } else {
                 val expenses = expensesOfAll(inputs.groups)
-                val users = userRepository.observeUsers(
-                    inputs.groups.flatMap { it.memberIds }.distinct(),
-                )
-                val reminders = reminderRepository.observeRemindersForMe()
+                val users = observeUsers(inputs.groups.flatMap { it.memberIds }.distinct())
+                val reminders = observeReminders()
                 combine(expenses, users, reminders) { e, u, r -> buildUiState(inputs, e, u, r) }
             }
         }
         .retryOnReadError(retryTrigger) {
-            // Keep the offline banner from the last good state (NFR3).
-            ActivityUiState(loading = false, offline = uiState.value.offline, loadError = true)
+            ActivityUiState(loading = false, loadError = true)
         }
+
+    val uiState: StateFlow<ActivityUiState> = combine(
+        dataState,
+        connectivity.isOnline,
+    ) { state, online -> state.copy(offline = !online) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityUiState())
 
     /** NFR4: retry the reads behind the S5 error state. */
@@ -101,7 +103,6 @@ class ActivityViewModel(
 
     private fun emptyActivity(inputs: ActivityInputs) = ActivityUiState(
         loading = false,
-        offline = !inputs.online,
         me = inputs.me,
     )
 
@@ -116,7 +117,6 @@ class ActivityViewModel(
         val groupById = inputs.groups.associateBy { it.id }
         return ActivityUiState(
             loading = false,
-            offline = !inputs.online,
             me = inputs.me,
             totalSpentOre = BalanceCalculator.totalSpent(expenses),
             myBalanceOre = inputs.groups.sumOf { group ->
@@ -150,16 +150,27 @@ class ActivityViewModel(
         )
     }
 
-    /** Combines the per-group expense flows into one list. */
+    /**
+     * Combines the per-group expense flows into one list. Each listener is
+     * seeded so one slow or silent listener cannot keep the whole screen loading.
+     */
     private fun expensesOfAll(groups: List<Group>): Flow<List<Expense>> =
-        combine(groups.map { group -> expenseRepository.observeExpenses(group.id) }) { lists ->
+        combine(groups.map { group -> expensesOf(group.id) }) { lists ->
             lists.toList().flatten()
         }
+
+    private fun expensesOf(groupId: String): Flow<List<Expense>> =
+        expenseRepository.observeExpenses(groupId).onStart { emit(emptyList()) }
+
+    private fun observeUsers(uids: List<String>): Flow<List<User>> =
+        userRepository.observeUsers(uids).onStart { emit(emptyList()) }
+
+    private fun observeReminders(): Flow<List<Reminder>> =
+        reminderRepository.observeRemindersForMe().onStart { emit(emptyList()) }
 
     private data class ActivityInputs(
         val me: User?,
         val groups: List<Group>,
-        val online: Boolean,
     )
 
     companion object {
