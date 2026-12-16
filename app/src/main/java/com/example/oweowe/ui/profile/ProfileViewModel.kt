@@ -149,7 +149,12 @@ class ProfileViewModel(
             )
             when (result) {
                 is AppResult.Success -> {
-                    _editState.update { it.copy(writeState = WriteState.Done) }
+                    _editState.update {
+                        it.copy(
+                            writeState = WriteState.Done,
+                            photoUri = photoPath ?: it.photoUri,
+                        )
+                    }
                     _messages.emit(UiMessage(R.string.edit_profile_saved))
                 }
                 is AppResult.Error ->

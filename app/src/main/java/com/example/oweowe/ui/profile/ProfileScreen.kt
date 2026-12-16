@@ -101,9 +101,13 @@ fun ProfileScreen(container: AppContainer) {
     var savingPhoto by remember { mutableStateOf(false) }
     val pickPhoto = rememberImagePicker { picked -> pickedPhoto = picked?.toString() }
 
-    // FR2: once the save has been acknowledged, return the button to normal.
+    // FR2: once the save has been acknowledged, return the button to normal and
+    // drop the picked preview so the saved photo takes over.
     LaunchedEffect(editState.writeState) {
-        if (editState.writeState == WriteState.Done) viewModel.resetWriteState()
+        if (editState.writeState == WriteState.Done) {
+            pickedPhoto = null
+            viewModel.resetWriteState()
+        }
     }
 
     // The contacts permission lives in Android, not in our data layer: the switch
@@ -149,7 +153,6 @@ fun ProfileScreen(container: AppContainer) {
                             val path = copyAvatarToAppStorage(context, picked.toUri())
                             savingPhoto = false
                             if (path != null) {
-                                pickedPhoto = null
                                 viewModel.saveProfile(photoPath = path)
                             } else {
                                 viewModel.onPhotoSaveFailed()
@@ -240,7 +243,7 @@ fun ProfileContent(
                         InitialsAvatar(
                             name = editState.fullName.ifBlank { state.me.fullName },
                             size = 72,
-                            photoPath = state.me.photoUri,
+                            photoPath = editState.photoUri ?: state.me.photoUri,
                         )
                     }
                 }
