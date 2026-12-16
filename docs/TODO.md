@@ -1,7 +1,8 @@
 # TODO List for Android Project
 
 ## App
-- [ ] Resolve GH Issues. -> Jose & Co.
+- [x] Resolve GH Issues. -> Jose
+    - [ ] Review PRs. -> Whoever
 
 ## Documents
 ### Design Document - _[3 Pages Max]_
