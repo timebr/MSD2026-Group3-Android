@@ -289,7 +289,7 @@ fun AddExpenseContent(
                             // FR4: "Split with (avatars)" — the member's initials
                             // next to the name, so the split reads as people.
                             leadingIcon = {
-                                InitialsAvatar(name = member.fullName, size = 20)
+                                InitialsAvatar(name = member.fullName, size = 20, photoPath = member.photoUri)
                             },
                         )
                     }

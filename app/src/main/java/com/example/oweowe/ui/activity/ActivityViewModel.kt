@@ -76,25 +76,28 @@ class ActivityViewModel(
     /** NFR4: one tap on "Try again" in the error state re-collects the reads. */
     private val retryTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    val uiState: StateFlow<ActivityUiState> = combine(
+    private val dataState: Flow<ActivityUiState> = combine(
         userRepository.observeMe(),
         groupRepository.observeMyGroups(),
-        connectivity.isOnline,
-    ) { me, groups, online -> ActivityInputs(me, groups, online) }
+    ) { me, groups -> ActivityInputs(me, groups) }
         .flatMapLatest { inputs ->
             if (inputs.groups.isEmpty()) {
                 flowOf(emptyActivity(inputs))
             } else {
                 val expenses = expensesOfAll(inputs.groups)
                 val users = observeUsers(inputs.groups.flatMap { it.memberIds }.distinct())
-                val reminders = remindersForMe()
+                val reminders = observeReminders()
                 combine(expenses, users, reminders) { e, u, r -> buildUiState(inputs, e, u, r) }
             }
         }
         .retryOnReadError(retryTrigger) {
-            // Keep the offline banner from the last good state (NFR3).
-            ActivityUiState(loading = false, offline = uiState.value.offline, loadError = true)
+            ActivityUiState(loading = false, loadError = true)
         }
+
+    val uiState: StateFlow<ActivityUiState> = combine(
+        dataState,
+        connectivity.isOnline,
+    ) { state, online -> state.copy(offline = !online) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityUiState())
 
     /** NFR4: retry the reads behind the S5 error state. */
@@ -104,7 +107,6 @@ class ActivityViewModel(
 
     private fun emptyActivity(inputs: ActivityInputs) = ActivityUiState(
         loading = false,
-        offline = !inputs.online,
         me = inputs.me,
     )
 
@@ -119,7 +121,6 @@ class ActivityViewModel(
         val groupById = inputs.groups.associateBy { it.id }
         return ActivityUiState(
             loading = false,
-            offline = !inputs.online,
             me = inputs.me,
             totalSpentOre = BalanceCalculator.totalSpent(expenses),
             myBalanceOre = inputs.groups.sumOf { group ->
@@ -153,12 +154,10 @@ class ActivityViewModel(
         )
     }
 
-    /** Combines the per-group expense flows into one list. */
     /**
-     * Combines the per-group expense flows into one list.
-     *
-     * Flows that never emit the first value keep the whole screen loading, so we
-     * seed each group with an empty list and re-try slow listeners independently.
+     * Combines the per-group expense flows into one list. Each listener is
+     * seeded and retried independently so one slow or failing listener cannot
+     * keep the whole screen loading.
      */
     private fun expensesOfAll(groups: List<Group>): Flow<List<Expense>> =
         combine(groups.map { group -> expensesOf(group.id) }) { lists ->
@@ -167,17 +166,6 @@ class ActivityViewModel(
 
     private fun expensesOf(groupId: String): Flow<List<Expense>> =
         expenseRepository.observeExpenses(groupId)
-            .onStart { emit(emptyList()) }
-            .retryWhen { cause, attempt ->
-                if (cause is CancellationException && cause !is TimeoutCancellationException) {
-                    return@retryWhen false
-                }
-                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
-                true
-            }
-
-    private fun remindersForMe(): Flow<List<Reminder>> =
-        reminderRepository.observeRemindersForMe()
             .onStart { emit(emptyList()) }
             .retryWhen { cause, attempt ->
                 if (cause is CancellationException && cause !is TimeoutCancellationException) {
@@ -198,10 +186,20 @@ class ActivityViewModel(
                 true
             }
 
+    private fun observeReminders(): Flow<List<Reminder>> =
+        reminderRepository.observeRemindersForMe()
+            .onStart { emit(emptyList()) }
+            .retryWhen { cause, attempt ->
+                if (cause is CancellationException && cause !is TimeoutCancellationException) {
+                    return@retryWhen false
+                }
+                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
+                true
+            }
+
     private data class ActivityInputs(
         val me: User?,
         val groups: List<Group>,
-        val online: Boolean,
     )
 
     companion object {
