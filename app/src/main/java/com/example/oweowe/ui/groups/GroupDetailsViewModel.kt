@@ -26,8 +26,6 @@ import com.example.oweowe.ui.components.WriteState
 import com.example.oweowe.ui.components.errorReasonRes
 import com.example.oweowe.ui.components.retryOnReadError
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -41,8 +39,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -257,25 +253,9 @@ class GroupDetailsViewModel(
 
     private fun observeGroupExpenses(groupId: String): kotlinx.coroutines.flow.Flow<List<Expense>> =
         expenseRepository.observeExpenses(groupId)
-            .onStart { emit(emptyList()) }
-            .retryWhen { cause, attempt ->
-                if (cause is CancellationException && cause !is TimeoutCancellationException) {
-                    return@retryWhen false
-                }
-                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
-                true
-            }
 
     private fun observeUsers(uids: List<String>): kotlinx.coroutines.flow.Flow<List<User>> =
         userRepository.observeUsers(uids)
-            .onStart { emit(emptyList()) }
-            .retryWhen { cause, attempt ->
-                if (cause is CancellationException && cause !is TimeoutCancellationException) {
-                    return@retryWhen false
-                }
-                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
-                true
-            }
 
     // ---- S8 / S10 members ----
 

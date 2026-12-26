@@ -25,8 +25,6 @@ import com.example.oweowe.ui.components.errorReasonRes
 import com.example.oweowe.ui.components.retryOnReadError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,8 +37,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -119,27 +115,13 @@ class HomeViewModel(
             group to (expenses.maxOfOrNull { it.createdAt } ?: 0L).coerceAtLeast(group.createdAt)
         }
 
+    // Inner read errors must reach retryOnReadError below so the screen shows
+    // loadError + Retry instead of silently serving empty cached lists (NFR4).
     private fun observeGroupExpenses(groupId: String): Flow<List<Expense>> =
         expenseRepository.observeExpenses(groupId)
-            .onStart { emit(emptyList()) }
-            .retryWhen { cause, attempt ->
-                if (cause is CancellationException && cause !is TimeoutCancellationException) {
-                    return@retryWhen false
-                }
-                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
-                true
-            }
 
     private fun observeUsers(uids: List<String>): Flow<List<User>> =
         userRepository.observeUsers(uids)
-            .onStart { emit(emptyList()) }
-            .retryWhen { cause, attempt ->
-                if (cause is CancellationException && cause !is TimeoutCancellationException) {
-                    return@retryWhen false
-                }
-                delay((attempt.coerceAtMost(3) + 1) * 1_000L)
-                true
-            }
 
     // Must come after currentGroup / _messages: `launch` on Main.immediate can
     // start the collector before the constructor returns.
