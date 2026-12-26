@@ -69,13 +69,16 @@ class SyncStatusStore(
     }
 
     fun markFailed(documentId: String) {
+        val previous = _statuses.value[documentId]
         pendingSince.remove(documentId)
         backgroundPending.remove(documentId)
         failed += documentId
         setStatus(documentId, SyncStatus.FAILED)
-        _events.tryEmit(
-            SyncEvent(documentId, labels[documentId] ?: documentId, SyncStatus.FAILED),
-        )
+        if (previous != SyncStatus.FAILED) {
+            _events.tryEmit(
+                SyncEvent(documentId, labels[documentId] ?: documentId, SyncStatus.FAILED),
+            )
+        }
     }
 
     fun remove(documentId: String) {

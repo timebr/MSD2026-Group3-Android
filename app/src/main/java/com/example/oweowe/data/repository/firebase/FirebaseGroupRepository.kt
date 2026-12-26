@@ -120,7 +120,13 @@ class FirebaseGroupRepository(
             if (statusId == null) syncStatusStore.markFailed(trackedId)
             return AppResult.Error(ErrorReason.NO_ACCOUNT_WITH_EMAIL)
         }
-        return addMember(groupId, uid, user, trackedId)
+        return addMember(
+            groupId = groupId,
+            callerId = uid,
+            user = user,
+            statusId = trackedId,
+            awaitCompletion = statusId != null,
+        )
     }
 
     override suspend fun addMemberByPhone(
@@ -151,35 +157,48 @@ class FirebaseGroupRepository(
             if (statusId == null) syncStatusStore.markFailed(trackedId)
             return AppResult.Error(ErrorReason.NO_ACCOUNT_WITH_PHONE)
         }
-        return addMember(groupId, uid, user, trackedId)
+        return addMember(
+            groupId = groupId,
+            callerId = uid,
+            user = user,
+            statusId = trackedId,
+            awaitCompletion = statusId != null,
+        )
     }
 
     private suspend fun addMember(
         groupId: String,
         callerId: String,
         user: User,
-        statusId: String = "group:$groupId:member:${user.uid}",
+        statusId: String,
+        awaitCompletion: Boolean,
     ): AppResult<User> {
         val label = "Member ${user.fullName}"
         syncStatusStore.markPending(statusId, label)
         val memberIds = currentMemberIds(groupId) ?: run {
-            syncStatusStore.markFailed(statusId)
+            if (!awaitCompletion) syncStatusStore.markFailed(statusId)
             return AppResult.Error(ErrorReason.NOT_ALLOWED)
         }
         if (callerId !in memberIds) {
-            syncStatusStore.markFailed(statusId)
+            if (!awaitCompletion) syncStatusStore.markFailed(statusId)
             return AppResult.Error(ErrorReason.NOT_ALLOWED)
         }
         if (user.uid in memberIds) {
             syncStatusStore.markIdempotent(statusId)
             return AppResult.Error(ErrorReason.ALREADY_MEMBER)
         }
-        syncStatusStore.trackWrite(
-            statusId,
-            label,
-            groups.document(groupId).update("memberIds", FieldValue.arrayUnion(user.uid)),
-        )
-        return AppResult.Success(user)
+        val task = groups.document(groupId).update("memberIds", FieldValue.arrayUnion(user.uid))
+        if (!awaitCompletion) {
+            // Direct UI add: never block the form; Firestore's callback settles status.
+            syncStatusStore.trackWrite(statusId, label, task)
+            return AppResult.Success(user)
+        }
+        // Queued replay runs in the background: wait for the write task so the
+        // processor cannot report SYNCED/NFR5 before Firestore acknowledges it.
+        return when (val awaited = firebaseCall { syncStatusStore.trackAwait(statusId, label, task) }) {
+            is AppResult.Error -> AppResult.Error(awaited.reason)
+            is AppResult.Success -> AppResult.Success(user)
+        }
     }
 
     override suspend fun removeMember(groupId: String, userId: String): AppResult<Unit> {

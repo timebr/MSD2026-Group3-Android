@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -70,6 +72,10 @@ class ActivityViewModel(
 
     /** NFR4: one tap on "Try again" in the error state re-collects the reads. */
     private val retryTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Seeded once per read key so an initial silent listener cannot block loading,
+     *  but a Retry does not wipe already displayed data with an empty seed. */
+    private val seededReads = mutableSetOf<String>()
 
     private val dataState: Flow<ActivityUiState> = combine(
         userRepository.observeMe(),
@@ -160,13 +166,18 @@ class ActivityViewModel(
         }
 
     private fun expensesOf(groupId: String): Flow<List<Expense>> =
-        expenseRepository.observeExpenses(groupId)
+        expenseRepository.observeExpenses(groupId).seedOnce("expenses:$groupId")
 
     private fun observeUsers(uids: List<String>): Flow<List<User>> =
-        userRepository.observeUsers(uids)
+        userRepository.observeUsers(uids).seedOnce("users")
 
     private fun observeReminders(): Flow<List<Reminder>> =
-        reminderRepository.observeRemindersForMe()
+        reminderRepository.observeRemindersForMe().seedOnce("reminders")
+
+    private fun <T> Flow<List<T>>.seedOnce(key: String): Flow<List<T>> = flow {
+        if (seededReads.add(key)) emit(emptyList())
+        emitAll(this@seedOnce)
+    }
 
     private data class ActivityInputs(
         val me: User?,

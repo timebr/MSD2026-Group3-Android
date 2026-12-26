@@ -20,6 +20,7 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -58,6 +59,18 @@ class ActivityViewModelTest {
     fun uiState_exitsLoadingWhenTheReminderListenerIsEmpty() = runTest {
         val db = backend(backgroundScope)
         val viewModel = viewModel(db, reminderRepository = EmptyReminderRepository())
+
+        val state = withTimeout(2_000) { viewModel.uiState.first { !it.loading } }
+
+        assertFalse(state.loadError)
+        assertFalse(state.offline)
+        assertTrue(state.transactions.isNotEmpty())
+    }
+
+    @Test
+    fun uiState_exitsLoadingWhenTheReminderListenerNeverEmits() = runTest {
+        val db = backend(backgroundScope)
+        val viewModel = viewModel(db, reminderRepository = NeverEmittingReminderRepository())
 
         val state = withTimeout(2_000) { viewModel.uiState.first { !it.loading } }
 
@@ -162,6 +175,17 @@ class ActivityViewModelTest {
     /** Simulates a Firestore listener whose first snapshot is an empty list. */
     private class EmptyReminderRepository : ReminderRepository {
         override fun observeRemindersForMe(): Flow<List<Reminder>> = flowOf(emptyList())
+
+        override suspend fun sendReminder(
+            groupId: String,
+            toUserId: String,
+            amountOre: Long,
+        ): AppResult<Unit> = AppResult.Error(ErrorReason.NOT_ALLOWED)
+    }
+
+    /** Simulates a Firestore listener that has not produced an initial snapshot yet. */
+    private class NeverEmittingReminderRepository : ReminderRepository {
+        override fun observeRemindersForMe(): Flow<List<Reminder>> = emptyFlow()
 
         override suspend fun sendReminder(
             groupId: String,
