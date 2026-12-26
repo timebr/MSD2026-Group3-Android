@@ -1,5 +1,6 @@
 package com.example.oweowe.data.repository.firebase
 
+import com.example.oweowe.data.model.SyncStatus
 import com.example.oweowe.sync.SyncStatusStore
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.TimeoutCancellationException
@@ -17,6 +18,14 @@ internal fun SyncStatusStore.trackWrite(documentId: String, label: String, task:
     markPending(documentId, label)
     task.addOnSuccessListener(directExecutor) { markSynced(documentId) }
         .addOnFailureListener(directExecutor) { markFailed(documentId) }
+}
+
+/**
+ * An idempotent result such as ALREADY_MEMBER leaves the status alone unless it
+ * was still PENDING, in which case it settles as SYNCED instead of FAILED.
+ */
+internal fun SyncStatusStore.markIdempotent(documentId: String) {
+    if (statuses.value[documentId] == SyncStatus.PENDING) markSynced(documentId)
 }
 
 /**

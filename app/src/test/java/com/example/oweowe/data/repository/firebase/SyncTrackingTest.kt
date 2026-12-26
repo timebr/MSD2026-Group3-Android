@@ -68,6 +68,22 @@ class SyncTrackingTest {
     }
 
     @Test
+    fun idempotentResultSettlesPendingWithoutMarkingFailed() {
+        store.markPending("g1", "Flat")
+        store.markIdempotent("g1")
+
+        assertEquals(SyncStatus.SYNCED, store.statusFor("g1", metadataHasPendingWrites = false))
+    }
+
+    @Test
+    fun idempotentResultLeavesNonPendingStatusUntouched() {
+        store.markFailed("g1")
+        store.markIdempotent("g1")
+
+        assertEquals(SyncStatus.FAILED, store.statusFor("g1", metadataHasPendingWrites = false))
+    }
+
+    @Test
     fun awaitedWriteTracksPendingAndSynced() = runTest {
         val source = TaskCompletionSource<Void>()
         val job = launch(UnconfinedTestDispatcher(testScheduler)) {

@@ -171,7 +171,7 @@ class FirebaseGroupRepository(
             return AppResult.Error(ErrorReason.NOT_ALLOWED)
         }
         if (user.uid in memberIds) {
-            syncStatusStore.markFailed(statusId)
+            syncStatusStore.markIdempotent(statusId)
             return AppResult.Error(ErrorReason.ALREADY_MEMBER)
         }
         syncStatusStore.trackWrite(
