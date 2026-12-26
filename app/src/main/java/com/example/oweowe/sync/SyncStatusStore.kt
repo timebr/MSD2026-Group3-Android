@@ -41,9 +41,11 @@ class SyncStatusStore(
     private val labels = ConcurrentHashMap<String, String>()
     private val pendingSince = ConcurrentHashMap<String, Long>()
     private val failed = ConcurrentHashMap.newKeySet<String>()
+    private val backgroundPending = ConcurrentHashMap.newKeySet<String>()
 
-    fun markPending(documentId: String, label: String) {
+    fun markPending(documentId: String, label: String, forceBackground: Boolean = false) {
         labels[documentId] = label
+        if (forceBackground) backgroundPending += documentId
         if (_statuses.value[documentId] != SyncStatus.PENDING) {
             pendingSince[documentId] = now()
         }
@@ -54,11 +56,12 @@ class SyncStatusStore(
         val previous = _statuses.value[documentId]
         val startedAt = pendingSince.remove(documentId)
         val wasFailed = failed.remove(documentId) || previous == SyncStatus.FAILED
+        val wasForcedBackground = backgroundPending.remove(documentId)
         setStatus(documentId, SyncStatus.SYNCED)
         val wasQueuedInBackground = previous == SyncStatus.PENDING &&
             startedAt != null &&
             now() - startedAt >= BACKGROUND_SYNC_THRESHOLD_MS
-        if (wasFailed || wasQueuedInBackground) {
+        if (wasFailed || wasQueuedInBackground || wasForcedBackground) {
             _events.tryEmit(
                 SyncEvent(documentId, labels[documentId] ?: documentId, SyncStatus.SYNCED),
             )
@@ -67,6 +70,7 @@ class SyncStatusStore(
 
     fun markFailed(documentId: String) {
         pendingSince.remove(documentId)
+        backgroundPending.remove(documentId)
         failed += documentId
         setStatus(documentId, SyncStatus.FAILED)
     }
@@ -74,6 +78,7 @@ class SyncStatusStore(
     fun remove(documentId: String) {
         labels.remove(documentId)
         pendingSince.remove(documentId)
+        backgroundPending.remove(documentId)
         failed -= documentId
         _statuses.update { it - documentId }
     }

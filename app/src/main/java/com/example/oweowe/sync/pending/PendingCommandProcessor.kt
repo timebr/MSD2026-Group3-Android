@@ -34,7 +34,9 @@ class PendingCommandProcessor(
 
     fun start() {
         scope.launch {
-            queue.snapshot().forEach { syncStatusStore.markPending(statusKey(it), label(it)) }
+            queue.snapshot().forEach {
+                syncStatusStore.markPending(statusKey(it), label(it), forceBackground = true)
+            }
             connectivity.isOnline
                 .catch { /* Keep the queue; the next app start retries it. */ }
                 .collect { online ->

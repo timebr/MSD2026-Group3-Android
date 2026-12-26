@@ -233,6 +233,10 @@ class PendingCommandProcessorTest {
         )
         val queue = PendingCommandQueue(store)
         val status = SyncStatusStore()
+        val events = mutableListOf<SyncEvent>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            status.events.collect { events += it }
+        }
         val processor = processor(
             queue,
             FakeGroupRepository(db),
@@ -243,8 +247,10 @@ class PendingCommandProcessorTest {
 
         processor.start()
         advanceUntilIdle()
+        collector.cancel()
 
         assertTrue(db.isMember(SeedData.FLAT, SeedData.MAJA))
         assertTrue(queue.snapshot().isEmpty())
+        assertEquals(1, events.count { it.status == SyncStatus.SYNCED })
     }
 }

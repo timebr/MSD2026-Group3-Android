@@ -120,6 +120,23 @@ class SyncStatusStoreTest {
     }
 
     @Test
+    fun forcedBackgroundPendingEmitsEvenWhenItSyncsImmediately() = runTest {
+        val store = store()
+        val events = mutableListOf<SyncEvent>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            store.events.collect { events += it }
+        }
+
+        store.markPending("e1", "Dinner", forceBackground = true)
+        store.markPending("e1", "Dinner")
+        store.markSynced("e1")
+        collector.cancel()
+
+        assertEquals(1, events.size)
+        assertEquals(SyncEvent("e1", "Dinner", SyncStatus.SYNCED), events.single())
+    }
+
+    @Test
     fun syncedWithoutPendingDoesNotEmit() = runTest {
         val store = store()
         val events = mutableListOf<SyncEvent>()
