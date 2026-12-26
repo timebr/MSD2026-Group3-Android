@@ -13,11 +13,14 @@ import com.example.oweowe.data.model.ExpenseType
 import com.example.oweowe.data.model.Group
 import com.example.oweowe.data.model.User
 import com.example.oweowe.data.repository.AppResult
+import com.example.oweowe.data.repository.ErrorReason
 import com.example.oweowe.data.repository.ExpenseRepository
 import com.example.oweowe.data.repository.GroupRepository
 import com.example.oweowe.data.repository.ReminderRepository
 import com.example.oweowe.data.repository.UserRepository
 import com.example.oweowe.domain.BalanceCalculator
+import com.example.oweowe.sync.pending.MemberLookup
+import com.example.oweowe.sync.pending.PendingMemberAdder
 import com.example.oweowe.ui.components.UiMessage
 import com.example.oweowe.ui.components.WriteState
 import com.example.oweowe.ui.components.errorReasonRes
@@ -33,8 +36,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -96,6 +99,7 @@ class GroupDetailsViewModel(
     private val groupRepository: GroupRepository,
     private val expenseRepository: ExpenseRepository,
     private val reminderRepository: ReminderRepository,
+    private val pendingMemberAdder: PendingMemberAdder,
     connectivity: ConnectivityObserver,
 ) : ViewModel() {
 
@@ -127,8 +131,8 @@ class GroupDetailsViewModel(
                 )
             } else {
                 combine(
-                    userRepository.observeUsers(group.memberIds),
-                    expenseRepository.observeExpenses(group.id),
+                    observeUsers(group.memberIds),
+                    observeGroupExpenses(group.id),
                 ) { users, expenses ->
                     buildUiState(inputs, group, users, expenses)
                 }
@@ -247,13 +251,23 @@ class GroupDetailsViewModel(
         _editState.update { it.copy(writeState = WriteState.Idle) }
     }
 
+    private fun observeGroupExpenses(groupId: String): kotlinx.coroutines.flow.Flow<List<Expense>> =
+        expenseRepository.observeExpenses(groupId)
+
+    private fun observeUsers(uids: List<String>): kotlinx.coroutines.flow.Flow<List<User>> =
+        userRepository.observeUsers(uids)
+
     // ---- S8 / S10 members ----
 
     fun addMemberByEmail(email: String) {
         if (busy.value) return
         busy.value = true
         viewModelScope.launch {
-            emitAddedMember(groupRepository.addMemberByEmail(groupId, email))
+            emitAddedMember(
+                result = groupRepository.addMemberByEmail(groupId, email),
+                lookup = MemberLookup.EMAIL,
+                query = email,
+            )
         }
     }
 
@@ -261,15 +275,37 @@ class GroupDetailsViewModel(
         if (busy.value) return
         busy.value = true
         viewModelScope.launch {
-            emitAddedMember(groupRepository.addMemberByPhone(groupId, phone))
+            emitAddedMember(
+                result = groupRepository.addMemberByPhone(groupId, phone),
+                lookup = MemberLookup.PHONE,
+                query = phone,
+            )
         }
     }
 
-    private suspend fun emitAddedMember(result: AppResult<User>) {
+    private suspend fun emitAddedMember(
+        result: AppResult<User>,
+        lookup: MemberLookup,
+        query: String,
+    ) {
         busy.value = false
         val message = when (result) {
             is AppResult.Success -> UiMessage(R.string.manage_members_added, listOf(result.value.fullName))
-            is AppResult.Error -> UiMessage(errorReasonRes(result.reason))
+            is AppResult.Error -> {
+                if (result.reason == ErrorReason.NETWORK) {
+                    val queued = try {
+                        pendingMemberAdder.enqueueAddMember(groupId, lookup, query)
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        false
+                    }
+                    UiMessage(if (queued) R.string.manage_members_queued else errorReasonRes(result.reason))
+                } else {
+                    UiMessage(errorReasonRes(result.reason))
+                }
+            }
         }
         _messages.emit(message)
     }
@@ -372,6 +408,7 @@ class GroupDetailsViewModel(
                         groupRepository = container.groupRepository,
                         expenseRepository = container.expenseRepository,
                         reminderRepository = container.reminderRepository,
+                        pendingMemberAdder = container.pendingCommandProcessor,
                         connectivity = container.connectivityObserver,
                     )
                 }

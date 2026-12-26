@@ -4,6 +4,7 @@ import com.example.oweowe.data.model.User
 import com.example.oweowe.data.repository.AppResult
 import com.example.oweowe.data.repository.ErrorReason
 import com.example.oweowe.data.repository.UserRepository
+import com.example.oweowe.sync.SyncStatusStore
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -17,11 +18,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
 
 class FirebaseUserRepository(
     private val auth: FirebaseAuth = Firebase.auth,
     db: FirebaseFirestore = Firebase.firestore,
+    private val syncStatusStore: SyncStatusStore = SyncStatusStore(),
 ) : UserRepository {
 
     private val users = db.collection("users")
@@ -61,25 +62,41 @@ class FirebaseUserRepository(
         val mail = email.trim().lowercase()
         if (!mail.contains("@")) return AppResult.Error(ErrorReason.INVALID_EMAIL)
 
-        return firebaseCall {
+        val statusId = "user:${user.uid}:profile"
+        syncStatusStore.markPending(statusId, "Profile")
+        val result = firebaseCall {
             // The email is the sign-in identity, so Auth and the profile document
             // must move together. Auth may demand a recent sign-in for this.
-            if (user.email != mail) user.updateEmail(mail).await()
+            if (user.email != mail) user.updateEmail(mail).awaitWithTimeout()
 
             val fields = mutableMapOf<String, Any>("fullName" to fullName.trim(), "email" to mail)
             if (photoUri != null) fields["photoUri"] = photoUri
             // No await(): Firestore applies the write locally at once and syncs it
             // when online (NFR1, NFR2).
-            users.document(user.uid).update(fields)
+            syncStatusStore.trackWrite(
+                statusId,
+                "Profile",
+                users.document(user.uid).update(fields),
+            )
             Unit
         }
+        if (result is AppResult.Error) syncStatusStore.markFailed(statusId)
+        return result
     }
 
     override suspend fun setPushEnabled(enabled: Boolean): AppResult<Unit> {
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
-        return firebaseCall {
-            users.document(uid).update("pushEnabled", enabled)
+        val statusId = "user:$uid:push"
+        syncStatusStore.markPending(statusId, "Notifications setting")
+        val result = firebaseCall {
+            syncStatusStore.trackWrite(
+                statusId,
+                "Notifications setting",
+                users.document(uid).update("pushEnabled", enabled),
+            )
             Unit
         }
+        if (result is AppResult.Error) syncStatusStore.markFailed(statusId)
+        return result
     }
 }

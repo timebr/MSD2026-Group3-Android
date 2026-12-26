@@ -37,13 +37,16 @@ The design document's NFR section is still empty. These are the Reliability QA
 requirements from the assignment, numbered so we can reference them. Replace
 with the design document's numbering once it exists.
 
-| ID   | Quality attribute | Requirement |
-| ---- | --- | --- |
-| NFR1 | Fault tolerance | A request that fails because the network is temporarily unavailable is retried in the background. |
-| NFR2 | Fault tolerance | Failed requests never stop the user from continuing to use the app. |
-| NFR3 | Offline availability | Previously retrieved data stays accessible when the device is offline. |
-| NFR4 | User feedback | The app shows whether a request is pending, successful or failed. |
-| NFR5 | User feedback | The user is notified when a previously failed request succeeds in the background. |
+| ID | Requirement | How | Measurable criterion |
+| --- | --- | --- | --- |
+| NFR1 | If a change fails because there is no internet, the app should try again by itself. | The app saves the change locally and syncs it in the background when the internet comes back. For adding a member (which needs an online check), the request is saved in a small local queue and retried with short delays. | Target: 100% of offline changes sync automatically after reconnect, with 95% within 2s and 99% within 5s. Measured: In a 30-sample test, 30/30 offline changes synced after reconnect (95% within 210 ms, 99% within 212 ms).. |
+| NFR2 | Failed requests must not prevent the user from continuing to use the app. | Network and Firebase work runs in the background, not on the main screen thread. Requests that wait for Firebase stop after 15s, and app startup / login restore also happens in the background. | Target: 0 app freezes (ANRs), 0 main-thread blocking issues, every request finishes or fails within 15s, and the user can keep using the app while a request is pending or failing. Measured: The 15s timeout and background startup are implemented. |
+| NFR3 | Previously retrieved data must remain accessible when the device is offline. | Firebase offline storage keeps previously loaded groups, expenses, and balances on the device. The app also remembers the last signed-in user so it can open the right screen quickly. | Target: 100% of previously opened data is available offline (also after restart), and the first saved content appears within 2.5 s on cold start. Measured: Offline cache and saved-login restore are implemented. |
+| NFR4 | The application must indicate whether a request is pending, successful or failed. | When the user saves something, the app marks it as Pending right away. The app shows a small in-app status message for Pending / Failed / Synced. Failed and synced messages stay for 10s and can be closed. If there are several, they appear the one after the other. | Target: Pending appears within 50ms for 100% of write actions, and 100% of writes end in a visible Pending, Synced, or Failed state. Failed / Synced in-app messages stay visible for 10s. Measured: In a 10 sample per action test, all checked actions showed Pending within 7–32ms (95% within 32ms). The in-app Pending / Failed / Synced messages were also implemented with a 10s auto-hide and close button. |
+| NFR5 | The user must be notified when a previously failed request eventually succeeds in the background. | The app watches sync changes. If a change was pending for at least 1s, or had failed before and then synced, the app sends a local notification. | Target: 100% of these delayed syncs create exactly one local notification, with no duplicates, and 95% appear within 200ms after sync while the app is running. Measured: In a 30 sample test, 30 / 30 notifications were sent (95% within 7ms), and the duplicate check showed 1 notification with 0 duplicates. |
+
+NFR5 notifications are local to the running app process, the limitation is
+documented in the architecture.
 
 ## Screens (from the low-fi wireframe)
 

@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 /** One transaction row in the S5 list, with its sync status (NFR4). */
@@ -151,8 +150,9 @@ class ActivityViewModel(
     }
 
     /**
-     * Combines the per-group expense flows into one list. Each listener is
-     * seeded so one slow or silent listener cannot keep the whole screen loading.
+     * Combines the per-group expense flows into one list. Inner read errors
+     * reach retryOnReadError on [dataState], so a failed listener shows the
+     * Retry state instead of silently hiding data (NFR4).
      */
     private fun expensesOfAll(groups: List<Group>): Flow<List<Expense>> =
         combine(groups.map { group -> expensesOf(group.id) }) { lists ->
@@ -160,13 +160,13 @@ class ActivityViewModel(
         }
 
     private fun expensesOf(groupId: String): Flow<List<Expense>> =
-        expenseRepository.observeExpenses(groupId).onStart { emit(emptyList()) }
+        expenseRepository.observeExpenses(groupId)
 
     private fun observeUsers(uids: List<String>): Flow<List<User>> =
-        userRepository.observeUsers(uids).onStart { emit(emptyList()) }
+        userRepository.observeUsers(uids)
 
     private fun observeReminders(): Flow<List<Reminder>> =
-        reminderRepository.observeRemindersForMe().onStart { emit(emptyList()) }
+        reminderRepository.observeRemindersForMe()
 
     private data class ActivityInputs(
         val me: User?,

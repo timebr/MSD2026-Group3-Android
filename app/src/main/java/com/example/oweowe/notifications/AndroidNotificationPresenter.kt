@@ -14,7 +14,7 @@ import com.example.oweowe.domain.formatKr
 import com.example.oweowe.sync.SyncEvent
 
 /** Posts the local notifications behind FR7, FR8 and NFR5. */
-class AndroidNotificationPresenter(private val context: Context) {
+class AndroidNotificationPresenter(private val context: Context) : NotificationPresenter {
 
     init {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -29,7 +29,7 @@ class AndroidNotificationPresenter(private val context: Context) {
         }
     }
 
-    fun show(action: NotificationAction) {
+    override fun show(action: NotificationAction) {
         when (action) {
             is NotificationAction.NewExpense -> notify(
                 id = action.expenseId.hashCode(),
@@ -66,7 +66,7 @@ class AndroidNotificationPresenter(private val context: Context) {
         }
     }
 
-    fun showSynced(event: SyncEvent) = notify(
+    override fun showSynced(event: SyncEvent) = notify(
         id = event.documentId.hashCode() + SYNC_OFFSET,
         title = context.getString(R.string.notification_synced_title),
         body = context.getString(R.string.home_synced_in_background, event.label),

@@ -1,10 +1,13 @@
 package com.example.oweowe.ui.groups
 
 import com.example.oweowe.data.connectivity.AlwaysOnlineObserver
+import com.example.oweowe.data.model.Expense
 import com.example.oweowe.data.model.ExpenseType
 import com.example.oweowe.data.model.User
 import com.example.oweowe.data.repository.AppResult
 import com.example.oweowe.data.model.Group
+import com.example.oweowe.data.repository.ErrorReason
+import com.example.oweowe.data.repository.ExpenseRepository
 import com.example.oweowe.data.repository.GroupRepository
 import com.example.oweowe.data.repository.UserRepository
 import com.example.oweowe.data.repository.fake.FakeBackend
@@ -14,6 +17,8 @@ import com.example.oweowe.data.repository.fake.FakeReminderRepository
 import com.example.oweowe.data.repository.fake.FakeUserRepository
 import com.example.oweowe.data.repository.fake.SeedData
 import com.example.oweowe.domain.BalanceCalculator
+import com.example.oweowe.sync.pending.MemberLookup
+import com.example.oweowe.sync.pending.PendingMemberAdder
 import com.example.oweowe.ui.MainDispatcherRule
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -21,8 +26,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -42,12 +50,15 @@ class GroupDetailsViewModelTest {
         groupId: String = SeedData.FLAT,
         userRepository: UserRepository = FakeUserRepository(db),
         groupRepository: GroupRepository = FakeGroupRepository(db),
+        expenseRepository: ExpenseRepository = FakeExpenseRepository(db),
+        pendingMemberAdder: PendingMemberAdder = PendingMemberAdder.Noop,
     ) = GroupDetailsViewModel(
         groupId = groupId,
         userRepository = userRepository,
         groupRepository = groupRepository,
-        expenseRepository = FakeExpenseRepository(db),
+        expenseRepository = expenseRepository,
         reminderRepository = FakeReminderRepository(db),
+        pendingMemberAdder = pendingMemberAdder,
         connectivity = AlwaysOnlineObserver,
     )
 
@@ -186,5 +197,95 @@ class GroupDetailsViewModelTest {
 
         assertTrue(!state.loading)
         assertTrue(state.members.isEmpty())
+    }
+
+    @Test
+    fun networkFailureAddingMember_isQueuedForAutomaticRetry() = runTest {
+        val db = backend(backgroundScope)
+        val pending = RecordingPendingMemberAdder()
+        val viewModel = viewModel(db, pendingMemberAdder = pending)
+        viewModel.uiState.first { !it.loading }
+        db.failNextWith = ErrorReason.NETWORK
+
+        viewModel.addMemberByEmail("maja@test.dk")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(Triple(SeedData.FLAT, MemberLookup.EMAIL, "maja@test.dk")),
+            pending.calls,
+        )
+        assertTrue(!viewModel.uiState.value.busy)
+    }
+
+    @Test
+    fun accountErrorAddingMember_isShownButNotQueued() = runTest {
+        val db = backend(backgroundScope)
+        val pending = RecordingPendingMemberAdder()
+        val viewModel = viewModel(db, pendingMemberAdder = pending)
+        viewModel.uiState.first { !it.loading }
+        db.failNextWith = ErrorReason.NO_ACCOUNT_WITH_EMAIL
+
+        viewModel.addMemberByEmail("nobody@test.dk")
+        advanceUntilIdle()
+
+        assertTrue(pending.calls.isEmpty())
+    }
+
+    @Test
+    fun singleInnerReadFailure_showsLoadErrorAndRetryWithoutWipingLoadedData() = runTest {
+        val db = backend(backgroundScope)
+        val failingExpenses = FailingOnSecondEmissionExpenseRepository(FakeExpenseRepository(db))
+        val viewModel = viewModel(db, expenseRepository = failingExpenses)
+        val states = mutableListOf<GroupOverviewUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect { states += it }
+        }
+
+        val loaded = withTimeout(2_000) { viewModel.uiState.first { !it.loading && !it.loadError } }
+        assertTrue(loaded.members.isNotEmpty())
+
+        // Only the expense read fails, after content was already loaded.
+        FakeExpenseRepository(db).addExpense(
+            groupId = SeedData.FLAT, description = "Dinner", category = "Food",
+            amountOre = 3_000, paidBy = SeedData.TIM,
+            splitAmong = listOf(SeedData.TIM, SeedData.ANNA, SeedData.JONAS),
+        )
+        val error = withTimeout(2_000) { viewModel.uiState.first { it.loadError } }
+        assertTrue(error.loadError)
+
+        states.clear()
+        viewModel.retry()
+
+        val recovered = withTimeout(2_000) { viewModel.uiState.first { !it.loading && !it.loadError } }
+        assertTrue(recovered.transactions.isNotEmpty())
+        assertTrue(
+            "Loaded data was wiped during retry: $states",
+            states.none { !it.loadError && (it.members.isEmpty() || it.transactions.isEmpty()) },
+        )
+    }
+
+    /** One inner read throws on its second emission, like a transient listener error. */
+    private class FailingOnSecondEmissionExpenseRepository(
+        private val delegate: ExpenseRepository,
+    ) : ExpenseRepository by delegate {
+        override fun observeExpenses(groupId: String): Flow<List<Expense>> = flow {
+            var emissions = 0
+            delegate.observeExpenses(groupId).collect { expenses ->
+                if (++emissions == 2) throw IOException("boom")
+                emit(expenses)
+            }
+        }
+    }
+
+    private class RecordingPendingMemberAdder : PendingMemberAdder {
+        val calls = mutableListOf<Triple<String, MemberLookup, String>>()
+
+        override suspend fun enqueueAddMember(
+            groupId: String,
+            lookup: MemberLookup,
+            query: String,
+        ) {
+            calls += Triple(groupId, lookup, query)
+        }
     }
 }
