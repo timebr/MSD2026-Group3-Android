@@ -78,8 +78,9 @@ class SyncStatusStoreTest {
         store.markSynced("e1")
         collector.cancel()
 
-        assertEquals(1, events.size)
-        assertTrue(events.single().status == SyncStatus.SYNCED)
+        assertEquals(2, events.size)
+        assertEquals(SyncStatus.FAILED, events.first().status)
+        assertEquals(SyncEvent("e1", "Dinner", SyncStatus.SYNCED), events.last())
     }
 
     @Test
@@ -97,8 +98,9 @@ class SyncStatusStoreTest {
         store.markSynced("e1")
         collector.cancel()
 
-        assertEquals(1, events.size)
-        assertEquals(SyncEvent("e1", "Dinner", SyncStatus.SYNCED), events.single())
+        assertEquals(2, events.size)
+        assertEquals(SyncEvent("e1", "Dinner", SyncStatus.FAILED), events.first())
+        assertEquals(SyncEvent("e1", "Dinner", SyncStatus.SYNCED), events.last())
     }
 
     @Test
@@ -134,6 +136,25 @@ class SyncStatusStoreTest {
 
         assertEquals(1, events.size)
         assertEquals(SyncEvent("e1", "Dinner", SyncStatus.SYNCED), events.single())
+    }
+
+    @Test
+    fun markFailedEmitsOneFailedEventAndRemoveClearsStatus() = runTest {
+        val store = store()
+        val events = mutableListOf<SyncEvent>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            store.events.collect { events += it }
+        }
+
+        store.markPending("e1", "Dinner")
+        store.markFailed("e1")
+        assertEquals(1, events.size)
+        assertEquals(SyncEvent("e1", "Dinner", SyncStatus.FAILED), events.single())
+        assertEquals(SyncStatus.FAILED, store.statusFor("e1", metadataHasPendingWrites = false))
+
+        store.remove("e1")
+        assertEquals(SyncStatus.SYNCED, store.statusFor("e1", metadataHasPendingWrites = false))
+        collector.cancel()
     }
 
     @Test

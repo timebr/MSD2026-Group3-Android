@@ -2,6 +2,7 @@ package com.example.oweowe.notifications
 
 import com.example.oweowe.data.model.Expense
 import com.example.oweowe.data.model.Reminder
+import com.example.oweowe.data.model.SyncStatus
 import com.example.oweowe.data.repository.AuthRepository
 import com.example.oweowe.data.repository.ExpenseRepository
 import com.example.oweowe.data.repository.GroupRepository
@@ -49,7 +50,7 @@ class NotificationCoordinator(
         job = scope.launch {
             launch {
                 syncStatusStore.events.collect { event ->
-                    if (pushEnabled) presenter.showSynced(event)
+                    if (event.status == SyncStatus.SYNCED && pushEnabled) presenter.showSynced(event)
                 }
             }
             authRepository.currentUserId.collectLatest { uid ->

@@ -63,8 +63,9 @@ class SyncTrackingTest {
         collector.cancel()
 
         assertEquals(SyncStatus.SYNCED, store.statusFor("g1", metadataHasPendingWrites = false))
-        assertEquals(1, events.size)
-        assertEquals(SyncEvent("g1", "Flat", SyncStatus.SYNCED), events.single())
+        assertEquals(2, events.size)
+        assertEquals(SyncEvent("g1", "Flat", SyncStatus.FAILED), events.first())
+        assertEquals(SyncEvent("g1", "Flat", SyncStatus.SYNCED), events.last())
     }
 
     @Test

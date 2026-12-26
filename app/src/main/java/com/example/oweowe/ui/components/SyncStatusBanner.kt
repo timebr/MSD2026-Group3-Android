@@ -16,10 +16,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -29,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.oweowe.R
+import com.example.oweowe.data.model.SyncStatus
 import com.example.oweowe.sync.SyncEvent
 import com.example.oweowe.ui.sync.SyncStatusUiState
 import kotlinx.coroutines.delay
@@ -37,52 +34,36 @@ private const val FAILED_BANNER_AUTO_DISMISS_MS = 10_000L
 
 /**
  * App-wide pending/failed indicator, shown above the bottom bar on every
- * screen. Pending work stays visible until synced; failed work can be dismissed
- * and auto-hides after a short delay so it does not block the UI (NFR4).
+ * screen. Pending work stays visible until synced; failed work is queued by
+ * [com.example.oweowe.ui.sync.SyncStatusViewModel] and can be dismissed or
+ * auto-hides after 10s so it does not block the UI (NFR4).
  */
-private data class FailedBannerMessage(val failedCount: Int)
-
 @Composable
 fun SyncStatusBanner(
     state: SyncStatusUiState,
+    failedEvent: SyncEvent? = null,
     recentSynced: SyncEvent? = null,
+    onDismissFailed: () -> Unit = {},
     onDismissRecentSynced: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var seenFailedCount by remember { mutableStateOf(0) }
-    val failedQueue = remember { androidx.compose.runtime.mutableStateListOf<FailedBannerMessage>() }
-    val currentFailed = failedQueue.firstOrNull()
-    val failed = state.failed
-
-    LaunchedEffect(failed) {
-        if (failed == 0) {
-            seenFailedCount = 0
-            failedQueue.clear()
-        } else if (failed > seenFailedCount) {
-            failedQueue.add(FailedBannerMessage(failed))
-            seenFailedCount = failed
-        } else if (failed < seenFailedCount) {
-            seenFailedCount = failed
-        }
-    }
-    LaunchedEffect(currentFailed) {
-        if (currentFailed != null) {
+    LaunchedEffect(failedEvent) {
+        if (failedEvent != null) {
             delay(FAILED_BANNER_AUTO_DISMISS_MS)
-            if (failedQueue.firstOrNull() == currentFailed) {
-                failedQueue.removeAt(0)
-            }
+            onDismissFailed()
         }
     }
 
     val showPending = state.pending > 0
-    val showFailed = currentFailed != null
+    val showFailed = failedEvent != null
     val showSynced = !showPending && !showFailed && recentSynced != null
     if (!showPending && !showFailed && !showSynced) return
 
+    val failedCount = state.failed.coerceAtLeast(1)
     val text = when {
         showPending && showFailed ->
-            stringResource(R.string.sync_banner_syncing_and_failed, state.pending, currentFailed.failedCount)
-        showFailed -> stringResource(R.string.sync_banner_failed, currentFailed.failedCount)
+            stringResource(R.string.sync_banner_syncing_and_failed, state.pending, failedCount)
+        showFailed -> stringResource(R.string.sync_banner_failed, failedCount)
         showPending -> stringResource(R.string.sync_banner_syncing, state.pending)
         else -> stringResource(R.string.sync_banner_synced, recentSynced?.label.orEmpty())
     }
@@ -130,7 +111,7 @@ fun SyncStatusBanner(
                     .weight(1f),
             )
             if (showFailed) {
-                IconButton(onClick = { if (failedQueue.isNotEmpty()) failedQueue.removeAt(0) }) {
+                IconButton(onClick = onDismissFailed) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = stringResource(R.string.sync_banner_dismiss),
@@ -162,7 +143,10 @@ private fun SyncStatusBannerPendingPreview() {
 @Composable
 private fun SyncStatusBannerFailedPreview() {
     MaterialTheme {
-        SyncStatusBanner(SyncStatusUiState(failed = 1))
+        SyncStatusBanner(
+            state = SyncStatusUiState(failed = 1),
+            failedEvent = SyncEvent("e1", "Dinner", SyncStatus.FAILED),
+        )
     }
 }
 
@@ -170,6 +154,9 @@ private fun SyncStatusBannerFailedPreview() {
 @Composable
 private fun SyncStatusBannerPendingAndFailedPreview() {
     MaterialTheme {
-        SyncStatusBanner(SyncStatusUiState(pending = 2, failed = 1))
+        SyncStatusBanner(
+            state = SyncStatusUiState(pending = 2, failed = 1),
+            failedEvent = SyncEvent("e1", "Dinner", SyncStatus.FAILED),
+        )
     }
 }

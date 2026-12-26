@@ -103,6 +103,7 @@ fun OweOweApp(container: AppContainer) {
     val syncStatusViewModel: SyncStatusViewModel =
         viewModel(factory = SyncStatusViewModel.factory(container))
     val syncStatus by syncStatusViewModel.uiState.collectAsStateWithLifecycle()
+    val failedEvent by syncStatusViewModel.failedEvent.collectAsStateWithLifecycle()
     val recentSynced by syncStatusViewModel.recentSynced.collectAsStateWithLifecycle()
 
     // FR7: Android 13+ needs a runtime grant before local notifications appear.
@@ -213,7 +214,9 @@ fun OweOweApp(container: AppContainer) {
             )
             SyncStatusBanner(
                 state = syncStatus,
+                failedEvent = failedEvent,
                 recentSynced = recentSynced,
+                onDismissFailed = syncStatusViewModel::dismissFailed,
                 onDismissRecentSynced = syncStatusViewModel::dismissRecentSynced,
             )
         }

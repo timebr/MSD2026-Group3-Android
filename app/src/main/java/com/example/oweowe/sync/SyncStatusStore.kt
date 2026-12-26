@@ -73,6 +73,9 @@ class SyncStatusStore(
         backgroundPending.remove(documentId)
         failed += documentId
         setStatus(documentId, SyncStatus.FAILED)
+        _events.tryEmit(
+            SyncEvent(documentId, labels[documentId] ?: documentId, SyncStatus.FAILED),
+        )
     }
 
     fun remove(documentId: String) {
