@@ -93,15 +93,20 @@ class FirebaseGroupRepository(
         return AppResult.Success(Unit)
     }
 
-    override suspend fun addMemberByEmail(groupId: String, email: String): AppResult<User> {
+    override suspend fun addMemberByEmail(
+        groupId: String,
+        email: String,
+        statusId: String?,
+    ): AppResult<User> {
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
         val address = email.trim().lowercase()
-        val statusId = "group:$groupId:member:$address"
-        val label = "Member $address"
-        // NFR4: the lookup can take a network round trip, so show PENDING before it.
-        syncStatusStore.markPending(statusId, label)
+        val trackedId = statusId ?: "group:$groupId:member:$address"
+        if (statusId == null) {
+            // NFR4: the lookup can take a network round trip, so show PENDING before it.
+            syncStatusStore.markPending(trackedId, "Member $address")
+        }
         if (!isMember(groupId, uid)) {
-            syncStatusStore.markFailed(statusId)
+            if (statusId == null) syncStatusStore.markFailed(trackedId)
             return AppResult.Error(ErrorReason.NOT_ALLOWED)
         }
         val user = try {
@@ -109,25 +114,30 @@ class FirebaseGroupRepository(
                 .documents.firstOrNull()
             doc?.toUser()
         } catch (e: Exception) {
-            syncStatusStore.markFailed(statusId)
+            if (statusId == null) syncStatusStore.markFailed(trackedId)
             return AppResult.Error(e.toErrorReason())
         } ?: run {
-            syncStatusStore.markFailed(statusId)
+            if (statusId == null) syncStatusStore.markFailed(trackedId)
             return AppResult.Error(ErrorReason.NO_ACCOUNT_WITH_EMAIL)
         }
-        return addMember(groupId, uid, user, statusId)
+        return addMember(groupId, uid, user, trackedId)
     }
 
-    override suspend fun addMemberByPhone(groupId: String, phone: String): AppResult<User> {
+    override suspend fun addMemberByPhone(
+        groupId: String,
+        phone: String,
+        statusId: String?,
+    ): AppResult<User> {
         val uid = auth.currentUser?.uid ?: return AppResult.Error(ErrorReason.NOT_ALLOWED)
         val normalized = normalizePhone(phone)
         if (normalized.isEmpty()) return AppResult.Error(ErrorReason.NO_ACCOUNT_WITH_PHONE)
-        val statusId = "group:$groupId:member:$normalized"
-        val label = "Member $normalized"
-        // NFR4: the lookup can take a network round trip, so show PENDING before it.
-        syncStatusStore.markPending(statusId, label)
+        val trackedId = statusId ?: "group:$groupId:member:$normalized"
+        if (statusId == null) {
+            // NFR4: the lookup can take a network round trip, so show PENDING before it.
+            syncStatusStore.markPending(trackedId, "Member $normalized")
+        }
         if (!isMember(groupId, uid)) {
-            syncStatusStore.markFailed(statusId)
+            if (statusId == null) syncStatusStore.markFailed(trackedId)
             return AppResult.Error(ErrorReason.NOT_ALLOWED)
         }
         val user = try {
@@ -135,13 +145,13 @@ class FirebaseGroupRepository(
                 .documents.firstOrNull()
             doc?.toUser()
         } catch (e: Exception) {
-            syncStatusStore.markFailed(statusId)
+            if (statusId == null) syncStatusStore.markFailed(trackedId)
             return AppResult.Error(e.toErrorReason())
         } ?: run {
-            syncStatusStore.markFailed(statusId)
+            if (statusId == null) syncStatusStore.markFailed(trackedId)
             return AppResult.Error(ErrorReason.NO_ACCOUNT_WITH_PHONE)
         }
-        return addMember(groupId, uid, user, statusId)
+        return addMember(groupId, uid, user, trackedId)
     }
 
     private suspend fun addMember(

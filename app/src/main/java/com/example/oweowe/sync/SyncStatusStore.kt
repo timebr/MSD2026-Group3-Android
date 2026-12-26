@@ -71,6 +71,13 @@ class SyncStatusStore(
         setStatus(documentId, SyncStatus.FAILED)
     }
 
+    fun remove(documentId: String) {
+        labels.remove(documentId)
+        pendingSince.remove(documentId)
+        failed -= documentId
+        _statuses.update { it - documentId }
+    }
+
     fun statusFor(documentId: String, metadataHasPendingWrites: Boolean): SyncStatus =
         _statuses.value[documentId]
             ?: if (metadataHasPendingWrites) SyncStatus.PENDING else SyncStatus.SYNCED

@@ -4,6 +4,7 @@ import com.example.oweowe.data.connectivity.ConnectivityObserver
 import com.example.oweowe.data.repository.AppResult
 import com.example.oweowe.data.repository.ErrorReason
 import com.example.oweowe.data.repository.GroupRepository
+import com.example.oweowe.domain.normalizePhone
 import com.example.oweowe.sync.SyncStatusStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -54,6 +55,7 @@ class PendingCommandProcessor(
                 query = query,
             ),
         )
+        syncStatusStore.remove(lookupStatusKey(groupId, lookup, query))
         syncStatusStore.markPending(statusKey(queued), label(queued))
         scope.launch {
             val online = connectivity.isOnline
@@ -75,8 +77,16 @@ class PendingCommandProcessor(
         var retry = 0
         while (true) {
             val result = when (command.lookup) {
-                MemberLookup.EMAIL -> groupRepository.addMemberByEmail(command.groupId, command.query)
-                MemberLookup.PHONE -> groupRepository.addMemberByPhone(command.groupId, command.query)
+                MemberLookup.EMAIL -> groupRepository.addMemberByEmail(
+                    command.groupId,
+                    command.query,
+                    statusId = statusKey(command),
+                )
+                MemberLookup.PHONE -> groupRepository.addMemberByPhone(
+                    command.groupId,
+                    command.query,
+                    statusId = statusKey(command),
+                )
             }
             when {
                 result is AppResult.Success || result.reasonOrNull() == ErrorReason.ALREADY_MEMBER -> {
@@ -103,6 +113,12 @@ class PendingCommandProcessor(
         (this as? AppResult.Error)?.reason
 
     private fun statusKey(command: PendingCommand): String = "pending:${command.id}"
+
+    private fun lookupStatusKey(groupId: String, lookup: MemberLookup, query: String): String =
+        "group:$groupId:member:" + when (lookup) {
+            MemberLookup.EMAIL -> query.trim().lowercase()
+            MemberLookup.PHONE -> normalizePhone(query)
+        }
 
     private fun label(command: PendingCommand): String = when (command) {
         is PendingCommand.AddMember -> "Member addition"

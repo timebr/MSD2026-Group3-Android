@@ -11,9 +11,12 @@ import com.example.oweowe.data.repository.GroupRepository
 import com.example.oweowe.data.repository.fake.FakeBackend
 import com.example.oweowe.data.repository.fake.FakeGroupRepository
 import com.example.oweowe.data.repository.fake.SeedData
+import com.example.oweowe.sync.SyncEvent
 import com.example.oweowe.sync.SyncStatusStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -106,7 +109,7 @@ class PendingCommandProcessorTest {
     fun networkFailureAfterAllRetries_marksFailedAndKeepsTheCommand() = runTest {
         val db = backend(backgroundScope)
         val failingGroups = object : GroupRepository by FakeGroupRepository(db) {
-            override suspend fun addMemberByEmail(groupId: String, email: String): AppResult<User> =
+            override suspend fun addMemberByEmail(groupId: String, email: String, statusId: String?): AppResult<User> =
                 AppResult.Error(ErrorReason.NETWORK)
         }
         val status = SyncStatusStore()
@@ -168,6 +171,52 @@ class PendingCommandProcessorTest {
 
         assertTrue(queue.snapshot().isEmpty())
         assertEquals(SyncStatus.FAILED, status.statuses.value.values.single())
+    }
+
+    @Test
+    fun offlineAddMember_usesOneStatusKeyAndOneBackgroundSyncEvent() = runTest {
+        var clock = 0L
+        val db = backend(backgroundScope).apply { failNextWith = ErrorReason.NETWORK }
+        val status = SyncStatusStore { clock }
+        val delegate = FakeGroupRepository(db)
+        val trackingGroups = object : GroupRepository by delegate {
+            override suspend fun addMemberByEmail(
+                groupId: String,
+                email: String,
+                statusId: String?,
+            ): AppResult<User> {
+                val key = statusId ?: "group:$groupId:member:${email.trim().lowercase()}"
+                status.markPending(key, "Member $email")
+                val result = delegate.addMemberByEmail(groupId, email, statusId)
+                if (result is AppResult.Success) {
+                    status.markSynced(key)
+                } else if (statusId == null) {
+                    status.markFailed(key)
+                }
+                return result
+            }
+        }
+        val events = mutableListOf<SyncEvent>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            status.events.collect { events += it }
+        }
+
+        assertEquals(
+            ErrorReason.NETWORK,
+            (trackingGroups.addMemberByEmail(SeedData.FLAT, "maja@test.dk") as AppResult.Error).reason,
+        )
+        val queue = PendingCommandQueue(InMemoryPendingCommandStore())
+        val processor = processor(queue, trackingGroups, status, AlwaysOfflineObserver, backgroundScope)
+        processor.enqueueAddMember(SeedData.FLAT, MemberLookup.EMAIL, "maja@test.dk")
+        val command = queue.snapshot().single()
+        clock += SyncStatusStore.BACKGROUND_SYNC_THRESHOLD_MS
+        processor.drain()
+        collector.cancel()
+
+        assertEquals(SyncStatus.SYNCED, status.statuses.value["pending:${command.id}"])
+        assertEquals(1, status.statuses.value.size)
+        assertEquals(1, events.count { it.status == SyncStatus.SYNCED })
+        assertTrue(db.isMember(SeedData.FLAT, SeedData.MAJA))
     }
 
     @Test
