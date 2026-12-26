@@ -6,12 +6,14 @@ import com.example.oweowe.data.repository.ErrorReason
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class FakeRepositoriesTest {
 
     /** Signed in as Tim, no artificial delay; background work runs on the test's virtual clock. */

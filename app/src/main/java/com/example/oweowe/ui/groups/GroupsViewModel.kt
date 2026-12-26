@@ -9,6 +9,7 @@ import com.example.oweowe.AppContainer
 import com.example.oweowe.SelectedGroupStore
 import com.example.oweowe.data.connectivity.ConnectivityObserver
 import com.example.oweowe.data.model.Group
+import com.example.oweowe.data.model.User
 import com.example.oweowe.data.repository.AppResult
 import com.example.oweowe.data.repository.ExpenseRepository
 import com.example.oweowe.data.repository.GroupRepository
@@ -79,7 +80,7 @@ class GroupsViewModel(
 
     val uiState: StateFlow<GroupsUiState> = combine(
         groupRepository.observeMyGroups(),
-        userRepository.observeMe(),
+        observeMe(),
         connectivity.isOnline,
         selectedGroupId,
     ) { groups, me, online, selectedId ->
@@ -121,14 +122,18 @@ class GroupsViewModel(
     }
 
     private fun summary(group: Group, meId: String): Flow<GroupRow> =
-        expenseRepository.observeExpenses(group.id).map { expenses ->
-            GroupRow(
-                summary = GroupSummary(group, BalanceCalculator.balances(expenses)[meId] ?: 0L),
-                // Same "most recent activity" rule as S3 Home, so the two agree.
-                lastActivity = (expenses.maxOfOrNull { it.createdAt } ?: 0L)
-                    .coerceAtLeast(group.createdAt),
-            )
-        }
+        expenseRepository.observeExpenses(group.id)
+            .map { expenses ->
+                GroupRow(
+                    summary = GroupSummary(group, BalanceCalculator.balances(expenses)[meId] ?: 0L),
+                    // Same "most recent activity" rule as S3 Home, so the two agree.
+                    lastActivity = (expenses.maxOfOrNull { it.createdAt } ?: 0L)
+                        .coerceAtLeast(group.createdAt),
+                )
+            }
+
+    private fun observeMe(): Flow<User?> =
+        userRepository.observeMe()
 
     private data class GroupRow(val summary: GroupSummary, val lastActivity: Long)
 

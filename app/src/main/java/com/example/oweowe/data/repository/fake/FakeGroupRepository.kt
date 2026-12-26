@@ -42,7 +42,7 @@ class FakeGroupRepository(private val db: FakeBackend) : GroupRepository {
         return AppResult.Success(Unit)
     }
 
-    override suspend fun addMemberByEmail(groupId: String, email: String): AppResult<User> {
+    override suspend fun addMemberByEmail(groupId: String, email: String, statusId: String?): AppResult<User> {
         db.simulateCall()?.let { return AppResult.Error(it) }
         if (!db.isMember(groupId, db.currentUserId.value)) return AppResult.Error(ErrorReason.NOT_ALLOWED)
         val user = db.users.value.find { it.email == email.trim().lowercase() }
@@ -50,7 +50,7 @@ class FakeGroupRepository(private val db: FakeBackend) : GroupRepository {
         return addMember(groupId, user)
     }
 
-    override suspend fun addMemberByPhone(groupId: String, phone: String): AppResult<User> {
+    override suspend fun addMemberByPhone(groupId: String, phone: String, statusId: String?): AppResult<User> {
         db.simulateCall()?.let { return AppResult.Error(it) }
         if (!db.isMember(groupId, db.currentUserId.value)) return AppResult.Error(ErrorReason.NOT_ALLOWED)
         val normalized = normalizePhone(phone)

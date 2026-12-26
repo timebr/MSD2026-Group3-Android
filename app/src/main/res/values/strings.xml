@@ -22,6 +22,11 @@
     <string name="sync_synced">Synced</string>
     <string name="sync_failed">Failed</string>
     <string name="cd_sync_status">Sync status: %1$s</string>
+    <string name="sync_banner_syncing">Syncing %1$d changes…</string>
+    <string name="sync_banner_failed">%1$d changes failed to sync</string>
+    <string name="sync_banner_syncing_and_failed">Syncing %1$d changes · %2$d failed</string>
+    <string name="sync_banner_synced">%1$s synced</string>
+    <string name="sync_banner_dismiss">Dismiss sync status</string>
 
     <!-- Error reasons mapped from ErrorReason -->
     <string name="error_network">You\'re offline. This will be retried when you\'re back online.</string>
@@ -145,6 +150,7 @@
     <string name="manage_members_contacts_demo_note">Sample contacts so you can try adding someone. Real contacts appear here once your phone has contacts with an email address.</string>
     <string name="manage_members_contacts_all_added">Everyone from your contacts is already in this group.</string>
     <string name="manage_members_added">%1$s was added to the group.</string>
+    <string name="manage_members_queued">No connection. The member will be added automatically when you are back online.</string>
     <string name="manage_members_removed">%1$s was removed from the group.</string>
     <string name="cd_remove_member">Remove %1$s from the group</string>
 

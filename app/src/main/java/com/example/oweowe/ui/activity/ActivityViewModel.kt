@@ -24,9 +24,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 /** One transaction row in the S5 list, with its sync status (NFR4). */
@@ -71,6 +72,10 @@ class ActivityViewModel(
 
     /** NFR4: one tap on "Try again" in the error state re-collects the reads. */
     private val retryTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Seeded once per read key so an initial silent listener cannot block loading,
+     *  but a Retry does not wipe already displayed data with an empty seed. */
+    private val seededReads = mutableSetOf<String>()
 
     private val dataState: Flow<ActivityUiState> = combine(
         userRepository.observeMe(),
@@ -151,8 +156,9 @@ class ActivityViewModel(
     }
 
     /**
-     * Combines the per-group expense flows into one list. Each listener is
-     * seeded so one slow or silent listener cannot keep the whole screen loading.
+     * Combines the per-group expense flows into one list. Inner read errors
+     * reach retryOnReadError on [dataState], so a failed listener shows the
+     * Retry state instead of silently hiding data (NFR4).
      */
     private fun expensesOfAll(groups: List<Group>): Flow<List<Expense>> =
         combine(groups.map { group -> expensesOf(group.id) }) { lists ->
@@ -160,13 +166,18 @@ class ActivityViewModel(
         }
 
     private fun expensesOf(groupId: String): Flow<List<Expense>> =
-        expenseRepository.observeExpenses(groupId).onStart { emit(emptyList()) }
+        expenseRepository.observeExpenses(groupId).seedOnce("expenses:$groupId")
 
     private fun observeUsers(uids: List<String>): Flow<List<User>> =
-        userRepository.observeUsers(uids).onStart { emit(emptyList()) }
+        userRepository.observeUsers(uids).seedOnce("users")
 
     private fun observeReminders(): Flow<List<Reminder>> =
-        reminderRepository.observeRemindersForMe().onStart { emit(emptyList()) }
+        reminderRepository.observeRemindersForMe().seedOnce("reminders")
+
+    private fun <T> Flow<List<T>>.seedOnce(key: String): Flow<List<T>> = flow {
+        if (seededReads.add(key)) emit(emptyList())
+        emitAll(this@seedOnce)
+    }
 
     private data class ActivityInputs(
         val me: User?,

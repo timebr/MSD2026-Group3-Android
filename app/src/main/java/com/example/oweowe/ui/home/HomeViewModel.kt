@@ -69,7 +69,7 @@ data class HomeUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
     private val authRepository: AuthRepository,
-    userRepository: UserRepository,
+    private val userRepository: UserRepository,
     groupRepository: GroupRepository,
     private val expenseRepository: ExpenseRepository,
     private val reminderRepository: ReminderRepository,
@@ -111,9 +111,17 @@ class HomeViewModel(
         }
 
     private fun lastActivity(group: Group): Flow<Pair<Group, Long>> =
-        expenseRepository.observeExpenses(group.id).map { expenses ->
+        observeGroupExpenses(group.id).map { expenses ->
             group to (expenses.maxOfOrNull { it.createdAt } ?: 0L).coerceAtLeast(group.createdAt)
         }
+
+    // Inner read errors must reach retryOnReadError below so the screen shows
+    // loadError + Retry instead of silently serving empty cached lists (NFR4).
+    private fun observeGroupExpenses(groupId: String): Flow<List<Expense>> =
+        expenseRepository.observeExpenses(groupId)
+
+    private fun observeUsers(uids: List<String>): Flow<List<User>> =
+        userRepository.observeUsers(uids)
 
     // Must come after currentGroup / _messages: `launch` on Main.immediate can
     // start the collector before the constructor returns.
@@ -133,8 +141,8 @@ class HomeViewModel(
                 flowOf(HomeUiState(loading = false, offline = !inputs.online, me = inputs.me, reminderBusy = inputs.busy))
             } else {
                 combine(
-                    expenseRepository.observeExpenses(group.id),
-                    userRepository.observeUsers(group.memberIds),
+                    observeGroupExpenses(group.id),
+                    observeUsers(group.memberIds),
                 ) { expenses, users ->
                     buildUiState(inputs, group, expenses, users)
                 }

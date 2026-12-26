@@ -1,6 +1,7 @@
 package com.example.oweowe.ui.components
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.retryWhen
@@ -18,7 +19,9 @@ internal fun <T> Flow<T>.retryOnReadError(
     retry: Flow<Unit>,
     errorState: () -> T,
 ): Flow<T> = retryWhen { cause, _ ->
-    if (cause is CancellationException) return@retryWhen false
+    if (cause is CancellationException && cause !is TimeoutCancellationException) {
+        return@retryWhen false
+    }
     emit(errorState())
     retry.first()
     true

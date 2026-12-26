@@ -1,5 +1,6 @@
 package com.example.oweowe.ui.home
 
+import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -69,6 +70,16 @@ fun HomeScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    // NFR3: mark the first non-loading Home content, including data served from
+    // the Firestore cache, so cold-start measurements end at real content and
+    // not at the first frame or the startup spinner.
+    var reportedFullyDrawn by remember { mutableStateOf(false) }
+    LaunchedEffect(state.loading, state.loadError) {
+        if (!reportedFullyDrawn && !state.loading && !state.loadError) {
+            reportedFullyDrawn = true
+            (context as? Activity)?.reportFullyDrawn()
+        }
+    }
     var memberToSettle by remember { mutableStateOf<MemberBalance?>(null) }
     LaunchedEffect(homeViewModel) {
         homeViewModel.messages.collect { message ->
