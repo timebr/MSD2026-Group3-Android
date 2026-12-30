@@ -10,7 +10,7 @@
 - [x] Navigation model.
     - [x] first screen.
     - [x] signin/register in one screen.
-- [ ] NFR must be measurable. -> Myrto and Manolis
+- [x] NFR must be measurable. -> Myrto and Manolis
 
 ### Implementation Document - _[4 Pages Max]_
 - [ ] Consider reworking layout. -> Tim
